@@ -121,6 +121,7 @@ export class Stage {
   }
 
   zoomBy(factor: number): void { this.zoomGoal = MathUtils.clamp(this.zoomGoal * factor, 0.5, 2); }
+  snapInsets(): void { this.insetNow = { ...this.insets }; }
   setZoom(z: number, instant = false): void { this.zoomGoal = z; if (instant) this.zoom = z; }
   bump(strength: number): void { this.shake = Math.max(this.shake, strength); }
 

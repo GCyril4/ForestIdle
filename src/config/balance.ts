@@ -20,6 +20,8 @@ export const CHOP = {
   critMultiplier: 5,
   /** Une touche sur une souche ou une pousse avance la repousse (secondes). */
   tendSeconds: 1,
+  /** Coups par seconde quand on garde le doigt sur un arbre. */
+  holdPerSecond: 3,
 };
 
 export interface AxeDef { name: string; cost: number; power: number; hitsSaved: number; text: string }
