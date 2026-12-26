@@ -7,7 +7,6 @@ export class Pwa {
   private event: InstallPrompt | null = null;
   private listeners = new Set<() => void>();
   updateReady = false;
-  offlineReady = false;
 
   constructor() {
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.event = e as InstallPrompt; this.changed(); });
@@ -42,7 +41,6 @@ export class Pwa {
     if (!('serviceWorker' in navigator)) return;
     registerSW({
       onNeedRefresh: () => { this.updateReady = true; this.changed(); },
-      onOfflineReady: () => { this.offlineReady = true; this.changed(); },
       onRegisteredSW: (_url, reg) => {
         if (!reg) return;
         // Cherche une nouvelle version au retour au premier plan, au plus toutes les 30 minutes.

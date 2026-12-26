@@ -13,7 +13,6 @@ export class Sound {
   private ambience!: GainNode;
   private noise!: AudioBuffer;
   private wind!: BiquadFilterNode;
-  private timer = 0;
   private nextNote = 0; private beat = 0;
   private nextBird = 0;
   private last = new Map<SoundName, number>();
@@ -41,7 +40,7 @@ export class Sound {
     this.apply();
     this.nextNote = ctx.currentTime + 1.5;
     this.nextBird = ctx.currentTime + 2;
-    this.timer = window.setInterval(() => this.schedule(), 250);
+    window.setInterval(() => this.schedule(), 250);
   }
 
   configure(muted: boolean, effects: number, ambience: number): void {
@@ -59,7 +58,6 @@ export class Sound {
   private wake(): void { this.ctx?.resume().catch(() => {}); }
   pause(): void { this.ctx?.suspend().catch(() => {}); }
   resume(): void { this.wake(); }
-  dispose(): void { clearInterval(this.timer); this.ctx?.close().catch(() => {}); }
 
   /* ------------------------------------------------------------ Briques */
 

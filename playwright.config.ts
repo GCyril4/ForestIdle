@@ -14,7 +14,7 @@ export default defineConfig({
   timeout: 45_000,
   expect: { timeout: 8000 },
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
-  use: { baseURL: URL, locale: 'fr-FR', trace: 'retain-on-failure' },
+  use: { baseURL: URL, locale: 'fr-FR', trace: 'off' },
   webServer: { command: 'npx tsx scripts/serve.ts', env: { PORT: String(PORT) }, url: URL, reuseExistingServer: false },
   projects: [
     { name: 'mobile', testIgnore: /navigateurs/, use: { ...chromium, ...phone, viewport: { width: 360, height: 800 } } },
