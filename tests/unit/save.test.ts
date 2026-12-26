@@ -58,6 +58,17 @@ describe('sauvegarde', () => {
     expect(r).toMatchObject({ found: true, recovered: true });
     expect(r.state.coins).toBe(state.coins);
   });
+  it('fait tourner la copie de secours, sans jamais y mettre une sauvegarde abîmée', () => {
+    const storage = memory(), state = played();
+    writeSave(storage, state, 10);
+    state.coins = 777;
+    writeSave(storage, state, 20, true);
+    expect(JSON.parse(storage.data.get(BACKUP_KEY)!).savedAt).toBe(10);
+    storage.setItem(SAVE_KEY, '{"version":2,');
+    writeSave(storage, state, 30, true);
+    expect(JSON.parse(storage.data.get(BACKUP_KEY)!).savedAt).toBe(10);
+    expect(readSave(storage, 30)).toMatchObject({ recovered: false, state: { coins: 777 } });
+  });
   it('survit à un stockage indisponible', () => {
     const broken: Storage = { getItem: () => { throw new Error('bloqué'); }, setItem: () => { throw new Error('plein'); }, removeItem: () => {} };
     expect(readSave(broken, 0).found).toBe(false);

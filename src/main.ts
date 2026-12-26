@@ -5,6 +5,8 @@ import { Pwa } from './pwa/pwa';
 import { App } from './ui/app';
 
 const AUTOSAVE_SECONDS = 10;
+/** La copie de secours suit la partie avec un peu de retard : une fois toutes les 30 sauvegardes, soit 5 minutes. */
+const ROTATE_EVERY = 30;
 const LONG_FRAME = 1.5;
 
 /** Stockage local, ou mémoire seule si le navigateur le refuse. */
@@ -24,17 +26,17 @@ function start(): void {
   const loaded = readSave(storage, Date.now());
   const game = new Game(loaded.state);
   const pwa = new Pwa();
-  let owner = true, running = false, last = 0, saveIn = AUTOSAVE_SECONDS, leftAt = Date.now();
+  let owner = true, running = false, last = 0, saveIn = AUTOSAVE_SECONDS, leftAt = Date.now(), saves = 0;
   // En pause, l'heure enregistrée reste celle du départ : l'absence sera bien comptée au retour.
-  const save = () => { if (owner) writeSave(storage, game.state, running ? Date.now() : leftAt); saveIn = AUTOSAVE_SECONDS; };
+  const save = () => { if (owner) writeSave(storage, game.state, running ? Date.now() : leftAt, saves++ % ROTATE_EVERY === 1); saveIn = AUTOSAVE_SECONDS; };
 
   const app = new App(game, pwa, { save, replace: (state) => { game.load(state); save(); } });
 
   // La progression faite en l'absence du joueur est calculée au chargement et à chaque retour.
   const catchUp = (seconds: number) => { const report = game.catchUp(seconds); if (report) app.showOffline(report); save(); };
   if (loaded.found) catchUp((Date.now() - loaded.state.savedAt) / 1000);
-  if (loaded.recovered) app.toast('check', loaded.found ? 'Sauvegarde récupérée' : 'Sauvegarde illisible', loaded.found ? 'La dernière était abîmée, la précédente a été reprise.' : 'Une nouvelle partie commence.');
-  if (!durable) app.toast('lock', 'Sauvegarde impossible', 'Ce navigateur bloque le stockage. Exportez votre partie avant de partir.');
+  if (loaded.recovered) app.toast('check', loaded.found ? 'Sauvegarde récupérée' : 'Sauvegarde illisible', loaded.found ? 'La dernière était abîmée, la précédente a été reprise.' : 'Une nouvelle partie commence.', { important: true });
+  if (!durable) app.toast('lock', 'Sauvegarde impossible', 'Ce navigateur bloque le stockage. Exportez votre partie avant de partir.', { important: true });
 
   const loop = (now: number) => {
     if (!running) return;

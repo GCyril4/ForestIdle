@@ -8,7 +8,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "preview": "tsx scripts/serve.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

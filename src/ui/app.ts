@@ -294,12 +294,14 @@ export class App {
     el.className = `go ${kind}`;
   }
 
-  toast(ic: IconName, title: string, text: string, sticky?: { label: string; run: () => void }): HTMLElement {
-    const el = h('div', { class: `toast${sticky ? ' sticky' : ''}` }, icon(ic), h('div', {}, h('b', {}, title), h('span', {}, text)), sticky ? h('button', { class: 'small', type: 'button', click: sticky.run }, sticky.label) : null);
+  /** `important` : le message reste plus longtemps et aucun autre ne le chasse. Avec une action, il reste jusqu'au choix. */
+  toast(ic: IconName, title: string, text: string, o: { action?: { label: string; run: () => void }; important?: boolean } = {}): HTMLElement {
+    const { action } = o, sticky = !!action || !!o.important;
+    const el = h('div', { class: `toast${sticky ? ' sticky' : ''}` }, icon(ic), h('div', {}, h('b', {}, title), h('span', {}, text)), action ? h('button', { class: 'small', type: 'button', click: action.run }, action.label) : null);
     const plain = [...this.toasts.children].filter((t) => !t.classList.contains('sticky'));
     if (plain.length >= 2 && !sticky) plain[0]!.remove();
     this.toasts.append(el);
-    if (!sticky) window.setTimeout(() => { el.classList.add('out'); window.setTimeout(() => el.remove(), 260); }, 3200);
+    if (!action) window.setTimeout(() => { el.classList.add('out'); window.setTimeout(() => el.remove(), 260); }, sticky ? 9000 : 3200);
     return el;
   }
 
@@ -341,7 +343,7 @@ export class App {
     const mode = this.pwa.mode;
     setHidden(this.installButton, !(mode === 'prompt' || mode === 'ios'));
     if (this.pwa.updateReady && !this.updateToast) {
-      this.updateToast = this.toast('install', 'Nouvelle version prête', 'Votre partie est conservée.', { label: 'Mettre à jour', run: () => { this.hooks.save(); this.pwa.update(); } });
+      this.updateToast = this.toast('install', 'Nouvelle version prête', 'Votre partie est conservée.', { action: { label: 'Mettre à jour', run: () => { this.hooks.save(); void this.pwa.update(); } } });
     }
   }
 

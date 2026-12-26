@@ -6,7 +6,6 @@ interface InstallPrompt extends Event { prompt(): Promise<void>; userChoice: Pro
 export class Pwa {
   private event: InstallPrompt | null = null;
   private listeners = new Set<() => void>();
-  private apply: ((reload?: boolean) => Promise<void>) | null = null;
   updateReady = false;
   offlineReady = false;
 
@@ -41,7 +40,7 @@ export class Pwa {
 
   register(): void {
     if (!('serviceWorker' in navigator)) return;
-    this.apply = registerSW({
+    registerSW({
       onNeedRefresh: () => { this.updateReady = true; this.changed(); },
       onOfflineReady: () => { this.offlineReady = true; this.changed(); },
       onRegisteredSW: (_url, reg) => {
@@ -57,5 +56,15 @@ export class Pwa {
       onRegisterError: () => {},
     });
   }
-  update(): void { void this.apply?.(true); }
+  /** Active la nouvelle version, puis recharge la page. */
+  async update(): Promise<void> {
+    let done = false;
+    const reload = () => { if (!done) { done = true; location.reload(); } };
+    const waiting = (await navigator.serviceWorker.getRegistration())?.waiting;
+    if (!waiting) { reload(); return; }
+    // À la première visite, la page n'est pas encore contrôlée : on suit donc l'état du nouveau service worker lui-même.
+    waiting.addEventListener('statechange', () => { if (waiting.state === 'activated') reload(); });
+    window.setTimeout(reload, 4000);
+    waiting.postMessage({ type: 'SKIP_WAITING' });
+  }
 }

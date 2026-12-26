@@ -90,8 +90,15 @@ export function parseState(input: unknown, now: number): GameState {
   return s;
 }
 
-export function writeSave(storage: Storage, state: GameState, now: number): boolean {
+/** Enregistre la partie. Avec `rotate`, la sauvegarde en place devient d'abord la copie de secours. */
+export function writeSave(storage: Storage, state: GameState, now: number, rotate = false): boolean {
   state.savedAt = now;
+  if (rotate) {
+    try {
+      const previous = storage.getItem(SAVE_KEY);
+      if (previous) { parseState(JSON.parse(previous), now); storage.setItem(BACKUP_KEY, previous); }
+    } catch { /* abîmée ou plus de place : on garde la copie de secours actuelle */ }
+  }
   try {
     storage.setItem(SAVE_KEY, JSON.stringify(state));
     return true;

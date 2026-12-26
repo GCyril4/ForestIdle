@@ -10,7 +10,6 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: false,
       manifest: {
-        id: './',
         name: 'Clairbois, le jeu forestier',
         short_name: 'Clairbois',
         description: 'Coupez, sciez, vendez et faites grandir votre clairière. Jouable hors ligne.',

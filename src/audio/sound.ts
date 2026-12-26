@@ -24,7 +24,7 @@ export class Sound {
 
   /** À appeler depuis un geste de l'utilisateur (exigence des navigateurs). */
   unlock(): void {
-    if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) this.wake(); return; }
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
     const ctx = (this.ctx = new Ctx());
@@ -55,9 +55,11 @@ export class Sound {
     this.effects.gain.setTargetAtTime(this.effectsLevel, t, 0.03);
     this.ambience.gain.setTargetAtTime(this.ambienceLevel * 0.7, t, 0.2);
   }
-  pause(): void { void this.ctx?.suspend(); }
-  resume(): void { if (this.ctx) void this.ctx.resume(); }
-  dispose(): void { clearInterval(this.timer); void this.ctx?.close(); }
+  // Le navigateur peut refuser (page quittée, onglet caché) : sans gravité, on réessaie au prochain geste.
+  private wake(): void { this.ctx?.resume().catch(() => {}); }
+  pause(): void { this.ctx?.suspend().catch(() => {}); }
+  resume(): void { this.wake(); }
+  dispose(): void { clearInterval(this.timer); this.ctx?.close().catch(() => {}); }
 
   /* ------------------------------------------------------------ Briques */
 
