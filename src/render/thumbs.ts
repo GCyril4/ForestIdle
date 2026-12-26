@@ -82,8 +82,10 @@ export class Thumbs {
 
   /** Rend au plus une vignette par image affichée, pour ne jamais saccader. */
   update(): void {
-    const key = this.queue.shift();
-    if (!key) return;
+    if (!this.queue.length) return;
+    // D'abord ce qui est à l'écran.
+    const seen = this.queue.findIndex((k) => { for (const img of this.waiting.get(k) ?? []) if (img.offsetParent) return true; return false; });
+    const key = this.queue.splice(Math.max(0, seen), 1)[0]!;
     const url = this.render(key);
     this.done.set(key, url);
     this.waiting.get(key)?.forEach((img) => { if (img.dataset.thumb === key) img.src = url; });

@@ -4,7 +4,7 @@ import {
 import {
   bottleneck, coinsForSeeds, isMet, maxAffordable, nextMilestone, nextZone, nurseryCost, perkCost, producerCost, seedMultiplier, speciesOf, statValue, zoneCost,
 } from '../core/economy';
-import { formatDuration, formatNumber, formatPercent, formatRate } from '../core/format';
+import { formatDuration, formatNumber, formatPercent, formatRate, formatTidy } from '../core/format';
 import type { Game } from '../core/game';
 import type { Thumbs } from '../render/thumbs';
 import { h, replay, setClass, setHidden, setText, setVar } from './dom';
@@ -36,7 +36,7 @@ export class Shop {
   private ownedKey = '';
   private nextUpgrades = h('div', { class: 'locked-list' });
   private nextKey = '';
-  private emptyUpgrades = h('p', { class: 'hint' }, 'Tout est installé pour le moment. De nouvelles améliorations arrivent quand votre équipe grandit.');
+  private emptyUpgrades = h('p', { class: 'hint' });
   private zones = new Map<ZoneId, Row>();
   private nursery: Row;
   private prestige!: { card: HTMLElement; text: HTMLElement; bar: HTMLElement; gain: HTMLElement; button: HTMLButtonElement; seeds: HTMLElement };
@@ -73,7 +73,7 @@ export class Shop {
   private buildTeam(): HTMLElement {
     const seg = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Quantité achetée' });
     for (const a of [1, 10, 'max'] as const) {
-      const b = h('button', { type: 'button', click: () => { this.amount = a; this.update('equipe'); } }, a === 'max' ? 'Max' : `x${a}`);
+      const b = h('button', { type: 'button', click: () => { this.amount = a; this.update('equipe'); } }, a === 'max' ? 'Max' : `×${a}`);
       this.amountButtons.push(b);
       seg.append(b);
     }
@@ -171,7 +171,7 @@ export class Shop {
     setClass(row.button, 'maxed', cost === null);
     setClass(row.root, 'can', ok);
     row.button.setAttribute('aria-disabled', String(!ok));
-    const label = cost === null ? 'Max' : formatNumber(cost);
+    const label = cost === null ? 'Max' : formatTidy(cost);
     if (row.cost.dataset.v !== label + currency) {
       row.cost.dataset.v = label + currency;
       row.cost.replaceChildren(...(cost === null ? [label] : [icon(currency), label]));
@@ -241,7 +241,7 @@ export class Shop {
       const unit = STAGE_UNIT[p.stage];
       setText(row.line, n > 0 ? `${formatRate(r.producers[p.id])} ${unit}` : p.text);
       const next = nextMilestone(n), prev = MILESTONES.filter((m) => m <= n).at(-1) ?? 0;
-      setText(row.sub, n > 0 && next ? `x2 à ${next}` : '');
+      setText(row.sub, n > 0 && next ? `×2 à ${next}` : '');
       this.progress(row, n > 0 && next ? (n - prev) / (next - prev) : null);
       const q = this.quantity(p.id);
       this.price(row, producerCost(p.id, n, q), s.coins, `Acheter ${q > 1 ? q : ''}`.trim());
@@ -254,7 +254,7 @@ export class Shop {
     this.thumbs.assign(this.axe.img, `axe:${level}`);
     setText(this.axe.title, AXES[level]!.name);
     setText(this.axe.badge, next ? '' : 'Portée');
-    setText(this.axe.line, next ? `Bois par coup x${formatRate(next.power / AXES[s.axe]!.power)}${next.hitsSaved > AXES[s.axe]!.hitsSaved ? ', un coup de moins par arbre' : ''}` : AXES[level]!.text);
+    setText(this.axe.line, next ? `Bois par coup ×${formatRate(next.power / AXES[s.axe]!.power)}${next.hitsSaved > AXES[s.axe]!.hitsSaved ? ', un coup de moins par arbre' : ''}` : AXES[level]!.text);
     setText(this.axe.sub, next ? `Actuelle : ${AXES[s.axe]!.name.toLowerCase()}` : '');
     this.progress(this.axe, null);
     this.price(this.axe, next?.cost ?? null, s.coins, next ? 'Forger' : '');
@@ -268,6 +268,7 @@ export class Shop {
       else if (!own && locked.length < 3) locked.push(u.id);
     }
     setHidden(this.emptyUpgrades, shown > 0);
+    setText(this.emptyUpgrades, s.upgrades.length === UPGRADES.length ? 'Tout est installé. Votre village est complet.' : s.upgrades.length ? 'Tout est installé pour le moment. La suite arrive quand votre équipe grandit.' : 'Les premières améliorations arrivent avec une meilleure hache et une équipe.');
     const nextKey = locked.join();
     if (nextKey !== this.nextKey) {
       this.nextKey = nextKey;
@@ -289,7 +290,7 @@ export class Shop {
       const isNext = next?.id === z.id;
       setClass(row.root, 'mystery', !open && !isNext);
       setText(row.badge, '');
-      setText(row.line, open ? `${sp.name} : ${formatRate(g.woodPerHit(z.id))} bois par coup` : isNext ? `${sp.name} : bois par coup x${String(sp.wood).replace('.', ',')}` : 'Ouvrez d\'abord la zone précédente.');
+      setText(row.line, open ? `${sp.name} : ${formatRate(g.woodPerHit(z.id))} bois par coup` : isNext ? `${sp.name} : bois par coup ×${String(sp.wood).replace('.', ',')}` : 'Ouvrez d\'abord la zone précédente.');
       setText(row.sub, !open && isNext ? `Toute l'équipe +${formatPercent(z.production - 1)}` : open ? z.text : '');
       this.progress(row, null);
       if (open) {
@@ -304,17 +305,17 @@ export class Shop {
     setClass(this.nursery.root, 'mystery', !visible);
     setText(this.nursery.badge, s.nursery ? `Niv. ${s.nursery}` : '');
     setText(this.nursery.line, visible ? `Repousse +${formatPercent(NURSERY.regrowthPerLevel)}, équipe +${formatPercent(NURSERY.productionPerLevel)}` : 'Gagnez encore des pièces pour la découvrir.');
-    setText(this.nursery.sub, s.nursery ? `Repousse actuelle x${formatRate(g.rates.regrowth)}` : visible ? 'Replantez pour que les arbres repoussent plus vite.' : '');
+    setText(this.nursery.sub, s.nursery ? `Repousse actuelle ×${formatRate(g.rates.regrowth)}` : visible ? 'Replantez pour que les arbres repoussent plus vite.' : '');
     this.progress(this.nursery, null);
     this.price(this.nursery, nurseryCost(s.nursery), visible ? s.coins : -1, s.nursery ? 'Agrandir' : 'Ouvrir');
 
     const pending = g.pendingSeeds(), ready = g.canPrestige();
     const aim = Math.max(PRESTIGE.minSeeds, pending + 1), from = pending >= PRESTIGE.minSeeds ? coinsForSeeds(pending) : 0;
     setText(this.prestige.gain, pending > 0 ? `+${formatNumber(pending)} graine${pending > 1 ? 's' : ''} d'or` : "Graines d'or");
-    setText(this.prestige.seeds, s.seedsTotal ? `${formatNumber(s.seeds)} à dépenser, bonus actuel x${formatRate(seedMultiplier(s))}` : `Chaque graine : +${formatPercent(PRESTIGE.bonusPerSeed)} pour toujours`);
+    setText(this.prestige.seeds, s.seedsTotal ? `${formatNumber(s.seeds)} à dépenser, bonus actuel ×${formatRate(seedMultiplier(s))}` : `Chaque graine : +${formatPercent(PRESTIGE.bonusPerSeed)} pour toujours`);
     setText(this.prestige.text, ready
-      ? `Repartez de zéro avec un bonus permanent de x${formatRate(seedMultiplier(s) + pending * PRESTIGE.bonusPerSeed)}. Prochaine graine à ${formatNumber(coinsForSeeds(aim))} pièces gagnées.`
-      : `Il faut au moins ${PRESTIGE.minSeeds} graines. Gagnées dans cette forêt : ${formatNumber(s.run.coins)} pièces sur ${formatNumber(coinsForSeeds(PRESTIGE.minSeeds))}.`);
+      ? `Repartez de zéro avec un bonus permanent de ×${formatRate(seedMultiplier(s) + pending * PRESTIGE.bonusPerSeed)}. Prochaine graine à ${formatTidy(coinsForSeeds(aim))} pièces gagnées.`
+      : `Il faut au moins ${PRESTIGE.minSeeds} graines. Gagnées dans cette forêt : ${formatNumber(s.run.coins)} pièces sur ${formatTidy(coinsForSeeds(PRESTIGE.minSeeds))}.`);
     setVar(this.prestige.bar, '--k', String(Math.round(Math.min(1, ready ? (s.run.coins - from) / (coinsForSeeds(aim) - from) : (Math.log10(1 + s.run.coins) / Math.log10(1 + coinsForSeeds(aim))) ** 4) * 200) / 200));
     setClass(this.prestige.button, 'ready', ready);
     this.prestige.button.disabled = !ready;
@@ -333,7 +334,7 @@ export class Shop {
     for (const a of ACHIEVEMENTS) {
       const el = this.achievements.get(a.id)!, done = s.achievements.includes(a.id), v = Math.min(statValue(s, a.stat), a.target);
       setClass(el.root, 'done', done);
-      setText(el.value, done || a.target <= 1 ? achievementText(a.stat, a.target) : `${achievementText(a.stat, a.target)} (${goalValue(a.stat, v)})`);
+      setText(el.value, done || a.target <= 1 ? achievementText(a.stat, a.target) : `${goalValue(a.stat, v)} / ${achievementText(a.stat, a.target)}`);
       setHidden(el.bar.parentElement!, done);
       setVar(el.bar, '--k', String(Math.round((v / a.target) * 100) / 100));
     }

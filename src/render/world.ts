@@ -77,7 +77,7 @@ export class World {
   }
 
   focusZone(id: ZoneId, instant = false): void {
-    if (id === 'clairiere') { const [x, z] = uv(0, -0.6); this.stage.focus(x, z, instant); return; }
+    if (id === 'clairiere') { const [x, z] = uv(0, this.stage.visibleUnits < 17 ? 3.4 : -0.6); this.stage.focus(x, z, instant); return; }
     const c = ZONE_CENTER[id];
     this.stage.focus(c.x, c.z, instant);
   }

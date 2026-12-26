@@ -16,6 +16,11 @@ export function formatNumber(value: number): string {
   return `${cut.toFixed(digits).replace('.', ',')}\u00a0${SUFFIXES[tier]}`;
 }
 
+/** Pour les prix et les seuils, qui ne bougent pas : « 1,5 K » plutôt que « 1,50 K ». */
+export function formatTidy(value: number): string {
+  return formatNumber(value).replace(/,(\d*?)0+(?=\u00a0)/, (_, kept: string) => (kept ? `,${kept}` : ''));
+}
+
 /** Débit : garde une décimale sous 100. */
 export function formatRate(value: number): string {
   if (value > 0 && value < 100) {

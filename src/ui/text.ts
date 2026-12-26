@@ -1,8 +1,8 @@
 import { PRODUCERS, type Effect, type ProducerId, type Requirement, type StatKey } from '../config/balance';
 import { producerDef, zoneDef } from '../core/economy';
-import { formatDuration, formatNumber, formatPercent } from '../core/format';
+import { formatDuration, formatPercent, formatTidy } from '../core/format';
 
-const times = (n: number) => `x${String(n).replace('.', ',')}`;
+const times = (n: number) => `×${String(n).replace('.', ',')}`;
 const percent = (mult: number) => `+${formatPercent(mult - 1)}`;
 
 /** Ce que fait une amélioration, en une ligne courte. */
@@ -29,18 +29,18 @@ export function requirementText(r: Requirement): string {
     case 'producer': return `Il faut ${r.count} ${(r.count > 1 ? producerDef(r.id).plural : producerDef(r.id).name).toLowerCase()}`;
     case 'zone': return `Débloquez ${zoneDef(r.id).name.toLowerCase()}`;
     case 'nursery': return `Pépinière niveau ${r.level}`;
-    case 'earned': return `Gagnez ${formatNumber(r.amount)} pièces`;
+    case 'earned': return `Gagnez ${formatTidy(r.amount)} pièces`;
   }
 }
 
 export const STAGE_UNIT = { bois: 'bois/s', planches: 'bois sciés/s', vente: 'planches/s' } as const;
 
 export function goalValue(stat: StatKey, value: number): string {
-  return stat === 'playSeconds' ? formatDuration(value) : formatNumber(value);
+  return stat === 'playSeconds' ? formatDuration(value) : formatTidy(value);
 }
 
 export function achievementText(stat: StatKey, target: number): string {
-  const n = formatNumber(target);
+  const n = formatTidy(target);
   if (stat.startsWith('producer:')) return `${n} ${PRODUCERS.find((p) => p.id === (stat.slice(9) as ProducerId))!.plural.toLowerCase()}`;
   switch (stat) {
     case 'taps': return `${n} touches`;

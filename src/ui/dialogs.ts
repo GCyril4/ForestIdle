@@ -9,7 +9,7 @@ export interface DialogOptions { title: string; body: (Node | string)[]; actions
 export function openDialog(o: DialogOptions): HTMLDialogElement {
   const closable = o.closable !== false;
   const close = () => d.close();
-  const d = h('dialog', { class: `dialog ${o.cls ?? ''}`, 'aria-label': o.title },
+  const d = h('dialog', { class: `dialog ${o.cls ?? ''}`, 'aria-label': o.title, tabindex: -1 },
     h('div', { class: 'dialog-head' }, h('h2', {}, o.title), closable ? h('button', { class: 'round', type: 'button', 'aria-label': 'Fermer', click: close }, icon('close')) : null),
     h('div', { class: 'dialog-body' }, ...o.body),
     o.actions?.length ? h('div', { class: 'dialog-actions' }, ...o.actions.map((a) => h('button', { class: `big ${a.kind ?? 'gold'} ready`, type: 'button', autofocus: a.focus, click: () => { if (a.run?.() !== false) close(); } }, a.label))) : null);
@@ -21,6 +21,8 @@ export function openDialog(o: DialogOptions): HTMLDialogElement {
   d.addEventListener('click', (e) => { if (closable && outside && e.target === d) close(); });
   document.body.append(d);
   d.showModal();
+  // Sans choix par défaut, le focus reste sur la fenêtre : aucun bouton n'est entouré d'office.
+  if (!o.actions?.some((a) => a.focus)) d.focus();
   return d;
 }
 
@@ -34,7 +36,7 @@ export function offlineDialog(r: OfflineReport, onClose: () => void): void {
   openDialog({
     title: 'Bon retour !', cls: 'welcome', onClose,
     body: [
-      h('p', {}, nothing ? `Vous êtes parti ${formatDuration(r.seconds)}. La forêt a repoussé, mais personne n'a travaillé : embauchez une équipe pour gagner du bois en votre absence.` : `Pendant ${formatDuration(r.seconds)}, votre équipe a continué.`),
+      h('p', {}, nothing ? `${formatDuration(r.seconds)} sans vous : la forêt a repoussé, mais personne n'a travaillé. Embauchez une équipe pour gagner du bois en votre absence.` : `Pendant ${formatDuration(r.seconds)}, votre équipe a continué.`),
       nothing ? '' : list,
       nothing ? '' : h('p', { class: 'hint' }, `${capped ? `L'équipe travaille au plus ${formatDuration(r.counted)} sans vous. ` : ''}Rendement en votre absence : ${formatPercent(r.efficiency)}.`),
     ],

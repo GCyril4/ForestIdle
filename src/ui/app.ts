@@ -69,7 +69,7 @@ export class App {
     this.sellButton = action('sell', 'sell', 'Vendre', () => { if (!this.game.sell()) this.deny(this.sellButton.root); });
 
     const boost = (key: string, name: string) => { const time = h('b'); return { root: h('div', { class: `boost ${key}`, hidden: true }, h('span', {}, name), time), time }; };
-    this.boostEls = { frenzy: boost('frenzy', `Coupe x${BONUS.frenzyMultiplier}`), boost: boost('boost', `Équipe x${BONUS.boostMultiplier}`) };
+    this.boostEls = { frenzy: boost('frenzy', `Coupe ×${BONUS.frenzyMultiplier}`), boost: boost('boost', `Équipe ×${BONUS.boostMultiplier}`) };
     this.boosts.append(this.boostEls.frenzy.root, this.boostEls.boost.root);
 
     this.goal.root.append(icon('trophy'), h('span', { class: 'goal-text' }, this.goal.name, h('span', { class: 'bar' }, this.goal.bar)), this.goal.value);
@@ -100,7 +100,7 @@ export class App {
 
     this.tutorial = new Tutorial(game, {
       tree: () => this.tutorialTree(),
-      element: (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height * 0.6 } : null; },
+      element: (sel) => this.pointAt(sel),
       openTab: () => this.tab, permanentPanel: () => this.wide.matches,
     });
     const play = h('div', { class: 'play' }, this.floaterLayer, this.bonusButton, hud, h('div', { class: 'under-hud' }, this.goal.root, this.boosts), this.zoneBar, h('div', { class: 'actions' }, this.sawButton.root, this.sellButton.root));
@@ -236,12 +236,26 @@ export class App {
     this.game.hit(zone, best < 0 ? 0 : best);
   }
 
+  /** Où poser la main du tutoriel pour montrer un bouton. Panneau ouvert par-dessus : montre comment le fermer. */
+  private pointAt(selector: string): { x: number; y: number } | null {
+    let el = document.querySelector(selector);
+    if (el && this.tab && !this.wide.matches && !el.closest('.sheet, .tabs')) el = document.querySelector('#close-sheet');
+    const r = el?.getBoundingClientRect();
+    return r?.width ? { x: r.left + r.width / 2, y: r.top + r.height * 0.6 } : null;
+  }
+  /** Un arbre adulte bien visible, que rien ne recouvre. */
   private tutorialTree(): { x: number; y: number } | null {
-    const trees = this.game.state.trees.clairiere;
-    const order = [0, 2, 1, 5, 3, 4];
-    const i = order.find((k) => trees[k]!.growth >= 1) ?? 0;
-    const p = this.world.screenOf('clairiere', i), r = this.canvas.getBoundingClientRect();
-    return { x: p.x + r.left, y: p.y + r.top - 14 };
+    if (this.tab && !this.wide.matches) return this.pointAt('#close-sheet');
+    const trees = this.game.state.trees.clairiere, r = this.canvas.getBoundingClientRect();
+    const hidden = [...this.ui.querySelectorAll('.hud, .goal, .bubble, .actions')].map((e) => e.getBoundingClientRect());
+    let first: { x: number; y: number } | null = null;
+    for (const i of [0, 2, 1, 5, 3, 4, ...trees.keys()]) {
+      if (trees[i]!.growth < 1) continue;
+      const p = this.world.screenOf('clairiere', i), at = { x: p.x + r.left, y: p.y + r.top - 14 };
+      first ??= at;
+      if (at.x > r.left + 30 && at.x < r.right - 60 && hidden.every((b) => at.x < b.left - 10 || at.x > b.right + 10 || at.y < b.top - 10 || at.y > b.bottom + 34)) return at;
+    }
+    return first;
   }
 
   /* ---------------------------------------------------------- Événements */
@@ -263,7 +277,7 @@ export class App {
     g.on('bonusSpawn', (e) => { snd.play('bonus'); this.bonusButton.setAttribute('aria-label', BONUS_TEXT[e.id].label); });
     g.on('bonusTaken', (e) => {
       snd.play('take'); this.buzz(25);
-      this.toast(e.id === 'ecureuil' ? 'coin' : 'axe', BONUS_TEXT[e.id].name, e.coins ? `+${formatNumber(e.coins)} pièces` : e.id === 'champignon' ? `Coups de hache x${BONUS.frenzyMultiplier} pendant ${Math.round(e.duration)} s` : `Toute l'équipe x${BONUS.boostMultiplier} pendant ${Math.round(e.duration)} s`);
+      this.toast(e.id === 'ecureuil' ? 'coin' : 'axe', BONUS_TEXT[e.id].name, e.coins ? `+${formatNumber(e.coins)} pièces` : e.id === 'champignon' ? `Coups de hache ×${BONUS.frenzyMultiplier} pendant ${Math.round(e.duration)} s` : `Toute l'équipe ×${BONUS.boostMultiplier} pendant ${Math.round(e.duration)} s`);
     });
     g.on('prestige', () => snd.play('prestige'));
   }
@@ -344,7 +358,7 @@ export class App {
   private settings(): void {
     this.sound.play('open');
     const st = this.game.state.settings;
-    const range = (label: string, key: 'effects' | 'ambience') => h('label', { class: 'field' }, h('span', {}, label), h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: st[key], input: (e) => { st[key] = Number((e.target as HTMLInputElement).value); if (st.muted) st.muted = false; this.applySettings(); if (key === 'effects') this.sound.play('chop'); } }));
+    const range = (label: string, key: 'effects' | 'ambience') => h('label', { class: 'field' }, h('span', {}, label), h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: st[key], style: `--fill:${st[key] * 100}%`, input: (e) => { const el = e.target as HTMLInputElement; st[key] = Number(el.value); el.style.setProperty('--fill', `${st[key] * 100}%`); if (st.muted) st.muted = false; this.applySettings(); if (key === 'effects') this.sound.play('chop'); } }));
     const quality = h('select', { change: (e) => { st.quality = (e.target as HTMLSelectElement).value as typeof st.quality; this.applySettings(); } }, ...([['auto', 'Automatique'], ['haute', 'Haute'], ['basse', 'Économique']] as const).map(([v, l]) => h('option', { value: v, selected: st.quality === v }, l)));
     const haptics = h('input', { type: 'checkbox', checked: st.haptics, change: (e) => { st.haptics = (e.target as HTMLInputElement).checked; } });
     const mode = this.pwa.mode;
@@ -394,9 +408,10 @@ export class App {
   private importDialog(): void {
     const area = h('textarea', { rows: 5, placeholder: 'Collez votre code ici', 'aria-label': 'Code de sauvegarde', id: 'import-code' });
     const status = h('p', { class: 'hint', role: 'status' }, 'La partie importée remplace celle de cet appareil.');
-    const file = h('input', { type: 'file', accept: '.txt,text/plain', 'aria-label': 'Fichier de sauvegarde', change: (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void f.text().then((t) => { area.value = t; }); } });
+    const fileName = h('span', {}, 'Choisir un fichier');
+    const file = h('input', { type: 'file', accept: '.txt,text/plain', 'aria-label': 'Choisir un fichier de sauvegarde', change: (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) { setText(fileName, f.name); void f.text().then((t) => { area.value = t; }); } } });
     openDialog({
-      title: 'Importer une partie', body: [area, file, status],
+      title: 'Importer une partie', body: [area, h('label', { class: 'file big plain ready' }, file, fileName), status],
       actions: [{ label: 'Annuler', kind: 'plain' }, { label: 'Importer', run: () => {
         try { this.hooks.replace(importSave(area.value, Date.now())); this.applySettings(); this.toast('check', 'Partie importée', 'Bon retour dans votre forêt.'); return true; } catch (err) { setText(status, (err as Error).message); replay(status, 'nope'); return false; }
       } }],

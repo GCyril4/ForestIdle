@@ -6,6 +6,9 @@ import { shared } from './material';
 const ELEVATION = MathUtils.degToRad(39);
 const VIEW_DIR = new Vector3(Math.cos(ELEVATION) * Math.SQRT1_2, Math.sin(ELEVATION), Math.cos(ELEVATION) * Math.SQRT1_2);
 
+/** Taille minimale des arbres à l'écran, pour rester faciles à toucher. */
+const MAX_UNITS_PER_PIXEL = 0.058;
+
 export interface Insets { top: number; right: number; bottom: number; left: number }
 export type Quality = 'auto' | 'haute' | 'basse';
 
@@ -125,11 +128,15 @@ export class Stage {
   setZoom(z: number, instant = false): void { this.zoomGoal = z; if (instant) this.zoom = z; }
   bump(strength: number): void { this.shake = Math.max(this.shake, strength); }
 
+  /** Hauteur de scène visible entre les barres, en unités à l'écran. */
+  get visibleUnits(): number { return (this.height - this.insets.top - Math.min(this.insets.bottom, this.height * 0.24)) * this.unitsPerPixel; }
+
   get unitsPerPixel(): number {
     const w = this.width - this.insetNow.left - this.insetNow.right;
     // La hauteur utile ne tient pas compte des panneaux temporaires : la vue glisse sans changer d'échelle.
     const h = this.height - this.insetNow.top - Math.min(this.insetNow.bottom, this.height * 0.24);
-    return Math.max(16.4 / Math.max(80, w), 21 / Math.max(80, h)) / this.zoom;
+    // Sur un téléphone couché, on montre moins de terrain plutôt que des arbres minuscules.
+    return Math.min(MAX_UNITS_PER_PIXEL, Math.max(16.4 / Math.max(80, w), 21 / Math.max(80, h))) / this.zoom;
   }
 
   project(x: number, y: number, z: number, out: Vector3): Vector3 {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, formatNumber, formatPercent, formatRate } from '../../src/core/format';
+import { formatDuration, formatNumber, formatPercent, formatRate, formatTidy } from '../../src/core/format';
 
 const n = (v: number) => formatNumber(v).replace('\u00a0', ' ');
 
@@ -16,6 +16,10 @@ describe('nombres', () => {
     expect(n(-1500)).toBe('-1,50 K');
     expect(n(1e60)).toBe('1,00e60');
     expect(n(Infinity)).toBe('∞');
+  });
+  it('allège les prix ronds', () => {
+    const t = (v: number) => formatTidy(v).replace('\u00a0', ' ');
+    expect([100, 1000, 1500, 1230, 10_000, 12_500, 100_000, 4e6].map(t)).toEqual(['100', '1 K', '1,5 K', '1,23 K', '10 K', '12,5 K', '100 K', '4 M']);
   });
   it('formate débits, durées et pourcentages', () => {
     expect(formatRate(0.44)).toBe('0,4');
