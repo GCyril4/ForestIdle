@@ -26,7 +26,7 @@ npm run preview
 Le jeu s'ouvre alors sur `http://localhost:4173/ForestIdle/`, dans un sous-dossier comme sur GitHub Pages.
 
 ## Publier sur GitHub Pages
-Rien n'a été publié. Le workflow `.github/workflows/pages.yml` est prêt.
+Le jeu est en ligne : https://gcyril4.github.io/ForestIdle/. Le workflow `.github/workflows/pages.yml` le publie à chaque envoi sur `main`. Pour publier votre propre copie :
 
 1. Créez un dépôt vide sur GitHub, sans README. Avec un compte gratuit, il doit être public.
 2. Dans **Settings > Pages > Source**, choisissez **GitHub Actions**.
@@ -88,7 +88,6 @@ Un joueur très actif l'atteint vers 40 min, un joueur tranquille vers 1 h 10.
 - **60 images/s sur un téléphone de milieu de gamme** : mesuré sur un ordinateur avec le processeur ralenti 6 fois. Cela ne dit rien de la puce graphique du téléphone.
 - **Sons** : les niveaux ont été mesurés, mais personne ne les a écoutés.
 - **Rythme** : vérifié par un joueur simulé, pas par de vrais joueurs.
-- **Workflow GitHub Pages** : écrit mais jamais exécuté.
 - **Firefox** affiche un avertissement technique sur les ombres de Three.js, sans effet visible.
 - **iPhone** : l'application installée a sa propre sauvegarde, séparée de Safari. Il faut exporter puis importer sa partie.
 - **Pas de synchronisation entre appareils**, puisqu'il n'y a pas de serveur. L'export et l'import la remplacent.
