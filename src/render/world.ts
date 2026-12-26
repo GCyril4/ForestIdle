@@ -150,7 +150,7 @@ export class World {
     if (!i) return;
     this.village.bounce(key);
     this.particles.spark(i.x, i.y + 1.2, i.z, 14, undefined, 1.05);
-    this.particles.dust(i.x, i.y, i.z, 6, 1.2);
+    this.particles.dust(i.x, i.y, i.z, 9, 1.3);
   }
 
   /** Tombe vers la gauche ou la droite de l'écran, du côté le plus libre. */
@@ -161,7 +161,7 @@ export class World {
     return Math.atan2(x, z);
   }
   private landed(t: TreeView): void {
-    this.particles.dust(t.x, t.y, t.z, 9, 1.5);
+    this.particles.dust(t.x, t.y, t.z, 13, 1.7);
     this.particles.leaves(t.x, t.y + 0.8, t.z, 14, LEAVES[t.species], 1.6);
     this.particles.dropLogs(t.x, t.y, t.z, 3);
     this.events.land();

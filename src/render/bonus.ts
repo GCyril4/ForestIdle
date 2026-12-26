@@ -32,17 +32,17 @@ export class BonusView {
     const mesh = this.meshes[this.active], t = this.t;
     const appear = Math.min(1, 1 - Math.exp(-t * 7) * Math.cos(t * 14)) * (1 - this.leaving);
     const D = Math.SQRT1_2;
-    let u = 0, v = 0, lift = 0, scale = 1.35;
+    let u = 0, v = 0, lift = 0, scale = 1.95;
     if (this.active === 'ecureuil') {
       // Traverse la vue en petits bonds, avec des arrêts.
       const run = t * 0.85 - Math.sin(t * 1.7) * 0.42;
-      u = Math.sin(run * 0.8) * 5.2; v = 1.4 + Math.sin(run * 1.3) * 2.2;
+      u = Math.sin(run * 0.8) * 5.2; v = -0.4 + Math.sin(run * 1.3) * 1.9;
       const du = Math.cos(run * 0.8), dv = Math.cos(run * 1.3) * 0.9;
       const fast = 0.85 - Math.cos(t * 1.7) * 0.71;
       lift = Math.abs(Math.sin(t * 11)) * 0.32 * Math.min(1, Math.max(0, fast));
       mesh.rotation.y = Math.atan2((du + dv) * D, (dv - du) * D);
     } else if (this.active === 'champignon') {
-      u = 2.4; v = 2.6; scale = 1.5 + Math.sin(t * 5) * 0.06;
+      u = 2.4; v = 0.9; scale = 2 + Math.sin(t * 5) * 0.06;
       mesh.rotation.y = Math.sin(t * 2) * 0.2;
     } else {
       u = -6 + t * 0.85; v = -1.5; lift = 5.2 + Math.sin(t * 1.2) * 0.35; scale = 1.1;

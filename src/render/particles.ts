@@ -47,7 +47,9 @@ class Pool {
       if (t.gravity > 0 && t.y < t.floor) { t.y = t.floor; t.vy *= -0.35; t.vx *= 0.6; t.vz *= 0.6; t.spin *= 0.5; }
       t.rx += t.spin * dt; t.ry += t.spin * 0.7 * dt;
       const u = t.age / t.life;
-      const size = t.size * (1 + t.grow * u) * Math.min(1, u * 12) * (u > 0.65 ? (1 - u) / 0.35 : 1);
+      // Croissance négative : la bouffée se dissipe dès le départ.
+      const fade = t.grow < 0 ? 1 - u * u : u > 0.65 ? (1 - u) / 0.35 : 1;
+      const size = t.size * (1 + t.grow * u) * Math.min(1, u * 12) * fade;
       m.compose(p.set(t.x, t.y, t.z), q.setFromEuler(e.set(t.rx, t.ry, 0)), s.set(size, size, size));
       this.mesh.setMatrixAt(i, m);
     });
@@ -82,10 +84,10 @@ export class Particles {
         colors[Math.floor(Math.random() * colors.length)]!);
     }
   }
-  dust(x: number, y: number, z: number, n: number, radius = 0.6, color = 0xeadbb8): void {
+  dust(x: number, y: number, z: number, n: number, radius = 0.6, color = 0xf4ecd2): void {
     for (let i = 0; i < n; i++) {
       const a = r(0, Math.PI * 2);
-      this.puffs.spawn({ x: x + Math.cos(a) * radius * 0.5, y: y + 0.12, z: z + Math.sin(a) * radius * 0.5, vx: Math.cos(a) * r(0.8, 2) * radius, vz: Math.sin(a) * r(0.8, 2) * radius, vy: r(0.3, 1), rx: r(0, 6), ry: r(0, 6), spin: r(-1, 1), size: r(0.14, 0.3) * Math.min(1.4, 0.6 + radius * 0.5), life: r(0.5, 0.95), gravity: 0, drag: 2.6, floor: 0, grow: 0.8 }, color);
+      this.puffs.spawn({ x: x + Math.cos(a) * radius * 0.5, y: y + 0.12, z: z + Math.sin(a) * radius * 0.5, vx: Math.cos(a) * r(0.8, 2) * radius, vz: Math.sin(a) * r(0.8, 2) * radius, vy: r(0.3, 1), rx: r(0, 6), ry: r(0, 6), spin: r(-1, 1), size: r(0.09, 0.2) * Math.min(1.3, 0.6 + radius * 0.5), life: r(0.45, 0.85), gravity: 0, drag: 2.2, floor: 0, grow: -0.35 }, color);
     }
   }
   smoke(x: number, y: number, z: number, dark = false): void {

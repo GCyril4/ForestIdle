@@ -1,8 +1,10 @@
 import { PRODUCERS, type Effect, type ProducerId, type Requirement, type StatKey } from '../config/balance';
 import { producerDef, zoneDef } from '../core/economy';
-import { formatDuration, formatPercent, formatTidy } from '../core/format';
+import { formatDuration, formatNumber, formatPercent, formatTidy } from '../core/format';
 
 const times = (n: number) => `×${String(n).replace('.', ',')}`;
+/** « 1 planche », « 12 planches ». */
+export const count = (n: number, noun: string) => `${formatNumber(n)} ${noun}${n >= 2 ? 's' : ''}`;
 const percent = (mult: number) => `+${formatPercent(mult - 1)}`;
 
 /** Ce que fait une amélioration, en une ligne courte. */
@@ -47,7 +49,7 @@ export function achievementText(stat: StatKey, target: number): string {
     case 'treesFelled': return `${n} arbres abattus`;
     case 'treesTended': return `${n} pousses arrosées`;
     case 'crits': return `${n} coups parfaits`;
-    case 'bonuses': return `${n} bonus attrapés`;
+    case 'bonuses': return `${n} bonus attrapé${target > 1 ? 's' : ''}`;
     case 'coinsAllTime': return `${n} pièces gagnées`;
     case 'woodAllTime': return `${n} bois coupés`;
     case 'planksAllTime': return `${n} planches sciées`;

@@ -118,6 +118,7 @@ export class Sound {
         this.tone(220, 0.16, { type: 'triangle', gain: 0.4, to: 80 });
         this.marimba(84, 0.02, 0.14); this.marimba(91, 0.08, 0.12);
         break;
+      // Craquement, souffle des feuilles, puis impact au moment où l'arbre touche le sol.
       case 'fall':
         for (let i = 0; i < 5; i++) this.burst(700 + Math.random() * 900, 0.05, { delay: i * 0.07 + Math.random() * 0.03, q: 4, gain: 0.22 });
         this.burst(900, 0.7, { delay: 0.2, to: 300, gain: 0.12, q: 0.7, attack: 0.35 });
@@ -125,10 +126,10 @@ export class Sound {
         this.tone(95, 0.3, { delay: 0.82, gain: 0.5, to: 42 });
         this.burst(3200, 0.45, { delay: 0.84, gain: 0.07, q: 0.6 });
         break;
-      case 'tend': this.tone(700 * r, 0.09, { gain: 0.1, to: 1250 }); this.burst(4200, 0.09, { gain: 0.05 }); break;
+      case 'tend': this.tone(700 * r, 0.09, { gain: 0.13, to: 1250 }); this.burst(4200, 0.09, { gain: 0.08 }); break;
       case 'saw':
-        this.burst(2400, 0.3, { q: 5, gain: 0.26, to: 3300, attack: 0.03 });
-        this.tone(170, 0.28, { type: 'sawtooth', gain: 0.07, to: 230 });
+        this.burst(2400, 0.3, { q: 5, gain: 0.4, to: 3300, attack: 0.03 });
+        this.tone(170, 0.28, { type: 'sawtooth', gain: 0.1, to: 230 });
         this.burst(500, 0.08, { delay: 0.28, q: 2, gain: 0.4 });
         break;
       case 'sell': [0, 0.055, 0.11].forEach((d, i) => this.tone([1318, 1760, 2093][i]!, 0.2, { type: 'triangle', delay: d, gain: 0.12 })); this.burst(6500, 0.05, { gain: 0.07 }); break;
@@ -138,7 +139,7 @@ export class Sound {
       case 'error': this.tone(170, 0.13, { type: 'triangle', gain: 0.18, to: 120 }); break;
       case 'goal': [72, 76, 79].forEach((n, i) => this.marimba(n, i * 0.08, 0.2)); break;
       case 'achievement': [67, 72, 76, 84].forEach((n, i) => this.marimba(n, i * 0.1, 0.2)); break;
-      case 'bonus': [88, 91, 95].forEach((n, i) => this.tone(midi(n), 0.3, { delay: i * 0.09, gain: 0.09 })); break;
+      case 'bonus': [88, 91, 95].forEach((n, i) => this.tone(midi(n), 0.3, { delay: i * 0.09, gain: 0.14 })); break;
       case 'take': [76, 79, 83, 88, 91].forEach((n, i) => this.marimba(n, i * 0.05, 0.18)); break;
       case 'prestige': [55, 62, 67, 71, 74, 79, 83, 86].forEach((n, i) => this.marimba(n, i * 0.13, 0.2)); this.burst(300, 2, { gain: 0.14, to: 3000, q: 0.6, attack: 1 }); break;
       case 'open': this.tone(420, 0.07, { type: 'triangle', gain: 0.1, to: 640 }); this.burst(900, 0.04, { gain: 0.12 }); break;

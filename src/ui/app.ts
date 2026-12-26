@@ -13,7 +13,7 @@ import { iosInstallDialog, manualInstallDialog, offlineDialog, openDialog } from
 import { h, replay, setClass, setHidden, setText, setVar } from './dom';
 import { icon, type IconName } from './icons';
 import { Shop, TABS, type TabId } from './shop';
-import { goalValue } from './text';
+import { count, goalValue } from './text';
 import { Tutorial } from './tutorial';
 
 const BONUS_TEXT: Record<BonusId, { name: string; label: string }> = {
@@ -21,6 +21,10 @@ const BONUS_TEXT: Record<BonusId, { name: string; label: string }> = {
   champignon: { name: 'Champignon doré', label: 'Cueillir le champignon doré' },
   montgolfiere: { name: 'Montgolfière', label: 'Saluer la montgolfière' },
 };
+
+/** Bouton Retour d'Android et touche Échap, là où le navigateur le propose. */
+interface Watcher { onclose: (() => void) | null; destroy(): void }
+declare global { interface Window { CloseWatcher?: new () => Watcher } }
 
 /** Interface complète : relie la partie, la scène, les sons et le DOM. */
 export class App {
@@ -34,6 +38,7 @@ export class App {
   private readonly wide = matchMedia('(min-width: 900px), (min-width: 640px) and (orientation: landscape)');
   private tab: TabId | null = null;
   private lastTab: TabId = 'equipe';
+  private watcher: Watcher | null = null;
 
   private coins = h('b', { class: 'coins-value' }); private income = h('span', { class: 'income' });
   private wood = h('b'); private woodRate = h('small'); private planks = h('b'); private planksRate = h('small');
@@ -55,7 +60,7 @@ export class App {
   private pinch = 0;
 
   constructor(private game: Game, private pwa: Pwa, private hooks: { save: () => void; replace: (state: Game['state']) => void }) {
-    this.world = new World(this.canvas, game, { floater: (x, y, kind, value) => this.float(x, y, kind, value), land: () => { this.sound.play('fall'); this.buzz(18); } });
+    this.world = new World(this.canvas, game, { floater: (x, y, kind, value) => this.float(x, y, kind, value), land: () => this.buzz(18) });
     this.thumbs = new Thumbs(this.world.stage.renderer);
     this.shop = new Shop(game, this.thumbs, { denied: () => this.sound.play('error'), prestige: () => this.confirmPrestige(), focusZone: (id) => { this.goTo(id); if (!this.wide.matches) this.openTab(null); } });
 
@@ -128,6 +133,7 @@ export class App {
     this.tab = id;
     for (const [k, b] of this.tabs) { setClass(b, 'on', k === id); b.setAttribute('aria-expanded', String(k === id)); }
     setClass(this.ui, 'sheet-open', id !== null);
+    this.watchBack(id !== null && !this.wide.matches);
     if (id) {
       this.lastTab = id;
       setText(this.sheetTitle, TABS.find((t) => t.id === id)!.title);
@@ -137,6 +143,14 @@ export class App {
     }
     this.sheet.inert = id === null;
     this.measure();
+  }
+
+  /** Sur téléphone, « Retour » ferme le panneau au lieu de quitter le jeu. */
+  private watchBack(open: boolean): void {
+    if (!window.CloseWatcher || open === !!this.watcher) return;
+    if (!open) { this.watcher?.destroy(); this.watcher = null; return; }
+    this.watcher = new window.CloseWatcher();
+    this.watcher.onclose = () => { this.watcher = null; this.openTab(null); };
   }
 
   goTo(id: ZoneId): void { this.game.selectZone(id); this.world.focusZone(id); this.world.stage.setZoom(1); }
@@ -262,7 +276,7 @@ export class App {
 
   private listen(): void {
     const g = this.game, snd = this.sound;
-    g.on('chop', (e) => { snd.play(e.crit ? 'crit' : 'chop'); if (e.crit) this.buzz(12); });
+    g.on('chop', (e) => { snd.play(e.crit ? 'crit' : 'chop'); if (e.crit) this.buzz(12); if (e.felled) snd.play('fall'); });
     g.on('tend', () => snd.play('tend'));
     g.on('saw', () => { snd.play('saw'); replay(this.sawButton.root, 'pop'); });
     g.on('sell', () => { snd.play('sell'); replay(this.sellButton.root, 'pop'); replay(this.coins.parentElement!, 'pop'); });
@@ -272,7 +286,7 @@ export class App {
       if (e.kind === 'zone') { const z = ZONES.find((x) => x.id === e.id)!; this.toast('forest', `${z.name} est ouverte`, 'De nouveaux arbres à couper.'); if (!this.wide.matches) this.openTab(null); }
       this.slow = 0;
     });
-    g.on('goal', (e) => { snd.play('goal'); this.toast('trophy', 'Objectif atteint', `+${formatNumber(e.coins)} pièces`); this.slow = 0; });
+    g.on('goal', (e) => { snd.play('goal'); this.toast('trophy', 'Objectif atteint', `+${count(e.coins, 'pièce')}`); this.slow = 0; });
     g.on('achievement', (e) => { snd.play('achievement'); this.toast('trophy', e.achievement.name, `Production +${formatPercent(ACHIEVEMENT_BONUS)} pour toujours`); });
     g.on('bonusSpawn', (e) => { snd.play('bonus'); this.bonusButton.setAttribute('aria-label', BONUS_TEXT[e.id].label); });
     g.on('bonusTaken', (e) => {
@@ -282,15 +296,17 @@ export class App {
     g.on('prestige', () => snd.play('prestige'));
   }
 
-  private buzz(ms: number): void { if (this.game.state.settings.haptics && this.pointers.size) navigator.vibrate?.(ms); }
+  private buzz(ms: number): void { if (this.game.state.settings.haptics) navigator.vibrate?.(ms); }
 
   private float(x: number, y: number, kind: string, value: number): void {
     const el = this.floaters[this.floaterIndex++ % this.floaters.length]!;
     setText(el, `+${formatNumber(Math.max(1, value))}`);
     el.className = '';
     void el.offsetWidth;
-    el.style.left = `${Math.round(x + (Math.random() - 0.5) * 26)}px`;
-    el.style.top = `${Math.round(y)}px`;
+    // En éventail : des coups rapprochés au même endroit restent lisibles.
+    const lane = [0, -1, 1, -0.5, 0.5][this.floaterIndex % 5]!;
+    el.style.left = `${Math.round(x + lane * 38)}px`;
+    el.style.top = `${Math.round(y - Math.abs(lane) * 12)}px`;
     el.className = `go ${kind}`;
   }
 
@@ -361,7 +377,7 @@ export class App {
     this.sound.play('open');
     const st = this.game.state.settings;
     const range = (label: string, key: 'effects' | 'ambience') => h('label', { class: 'field' }, h('span', {}, label), h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: st[key], style: `--fill:${st[key] * 100}%`, input: (e) => { const el = e.target as HTMLInputElement; st[key] = Number(el.value); el.style.setProperty('--fill', `${st[key] * 100}%`); if (st.muted) st.muted = false; this.applySettings(); if (key === 'effects') this.sound.play('chop'); } }));
-    const quality = h('select', { change: (e) => { st.quality = (e.target as HTMLSelectElement).value as typeof st.quality; this.applySettings(); } }, ...([['auto', 'Automatique'], ['haute', 'Haute'], ['basse', 'Économique']] as const).map(([v, l]) => h('option', { value: v, selected: st.quality === v }, l)));
+    const quality = h('select', { change: (e) => { st.quality = (e.target as HTMLSelectElement).value as typeof st.quality; this.applySettings(); } }, ...([['auto', 'Auto'], ['haute', 'Haute'], ['basse', 'Économique']] as const).map(([v, l]) => h('option', { value: v, selected: st.quality === v }, l)));
     const haptics = h('input', { type: 'checkbox', checked: st.haptics, change: (e) => { st.haptics = (e.target as HTMLInputElement).checked; } });
     const mode = this.pwa.mode;
     let d: HTMLDialogElement;
@@ -460,8 +476,8 @@ export class App {
     setText(this.wood, formatNumber(s.wood)); setText(this.woodRate, r.wood > 0 ? `+${formatRate(r.wood)}/s` : '');
     setText(this.planks, formatNumber(s.planks)); setText(this.planksRate, r.saw > 0 ? `+${formatRate(Math.min(r.saw, s.wood > 1 ? r.saw : r.wood) * r.plankYield)}/s` : '');
     const saw = g.sawBatch(), sell = g.sellBatch();
-    setText(this.sawButton.value, saw >= 1 ? `${formatNumber(saw * r.plankYield)} planches` : 'Coupez du bois');
-    setText(this.sellButton.value, sell >= 1 ? `+${formatNumber(sell * r.plankPrice)} pièces` : 'Pas de planches');
+    setText(this.sawButton.value, saw >= 1 ? count(saw * r.plankYield, 'planche') : 'Coupez du bois');
+    setText(this.sellButton.value, sell >= 1 ? `+${count(sell * r.plankPrice, 'pièce')}` : 'Pas de planches');
     setClass(this.sawButton.root, 'ready', saw >= 1); setClass(this.sellButton.root, 'ready', sell >= 1);
 
     const goal = g.currentGoal();
