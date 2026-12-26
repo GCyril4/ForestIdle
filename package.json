@@ -1,0 +1,35 @@
+{
+  "name": "clairbois",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Clairbois, un jeu idle forestier en low poly, installable et jouable hors ligne.",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "sim": "tsx sim/simulate.ts",
+    "icons": "node scripts/make-icons.mjs",
+    "captures": "node scripts/captures.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.188.0",
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-build": "^7.4.1",
+    "workbox-window": "^7.4.1"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  }
+}

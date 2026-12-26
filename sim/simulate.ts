@@ -1,0 +1,31 @@
+/** Joue automatiquement et vérifie le rythme. Usage : npm run sim [-- --detail] */
+import { PACING } from '../src/config/balance';
+import { formatDuration, formatNumber } from '../src/core/format';
+import { play, PROFILES } from './player';
+
+const detail = process.argv.includes('--detail');
+const time = (s: number | null) => (s === null ? 'jamais' : formatDuration(s));
+let ok = true;
+const check = (label: string, pass: boolean) => { if (!pass) ok = false; return `${pass ? 'OK ' : 'RATÉ'} ${label}`; };
+
+for (const profile of PROFILES) {
+  const r = play(profile, 80 * 60);
+  const s = r.game.state;
+  console.log(`\n=== Profil ${profile.name} (${profile.tapsPerSecond} touches/s, ${profile.activeLate * 100} % du temps) ===`);
+  console.log(`premier achat ${time(r.firstPurchase)}, premier ouvrier ${time(r.firstAutomation)}, prestige possible ${time(r.firstPrestige)}`);
+  console.log(`plus longue attente entre deux achats : ${time(r.longestWait.seconds)} (à ${time(r.longestWait.at)})`);
+  console.log(`à 80 min : ${formatNumber(s.run.coins)} pièces gagnées, ${s.upgrades.length} améliorations, ${s.zones.length} zones, hache ${s.axe}`);
+  if (detail) for (const e of r.events) console.log(`  ${time(e.t).padStart(12)}  ${e.label}`);
+  if (profile.name === 'normal') {
+    console.log(check('premier achat en moins de 30 s', (r.firstPurchase ?? 1e9) < PACING.firstPurchase));
+    console.log(check('première automatisation en moins de 3 min', (r.firstAutomation ?? 1e9) < PACING.firstAutomation));
+    const p = r.firstPrestige ?? 1e9;
+    console.log(check('premier prestige entre 45 et 60 min', p >= PACING.firstPrestige[0] && p <= PACING.firstPrestige[1]));
+  }
+}
+
+const long = play(PROFILES[1]!, 5 * 3600, { prestige: true });
+console.log('\n=== Profil normal sur 5 h, avec prestiges ===');
+for (const e of long.events.filter((x) => x.label.startsWith('PRESTIGE'))) console.log(`  ${time(e.t).padStart(12)}  ${e.label}`);
+console.log(`  succès : ${long.game.state.achievements.length}, pièces au total : ${formatNumber(long.game.state.stats.coinsAllTime)}`);
+process.exitCode = ok ? 0 : 1;
