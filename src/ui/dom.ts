@@ -21,9 +21,10 @@ export function setClass(el: Element, name: string, on: boolean): void { if (el.
 export function setVar(el: HTMLElement, name: string, value: string): void { if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value); }
 export function setHidden(el: HTMLElement, hidden: boolean): void { if (el.hidden !== hidden) el.hidden = hidden; }
 
-/** Relance une animation CSS. */
+/** Relance une animation CSS. La classe part à la fin : sinon l'animation rejouerait à chaque réaffichage. */
 export function replay(el: Element, name: string): void {
   el.classList.remove(name);
   void (el as HTMLElement).offsetWidth;
   el.classList.add(name);
+  el.addEventListener('animationend', () => el.classList.remove(name), { once: true });
 }

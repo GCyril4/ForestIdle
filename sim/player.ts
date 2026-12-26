@@ -35,6 +35,9 @@ export const PROFILES: readonly Profile[] = [
   { name: 'tranquille', tapsPerSecond: 2.5, activeEarly: 0.6, activeLate: 0.1, decisionSeconds: 10, bonusCatch: 0.3 },
 ];
 
+/** Part des touches données aux jeunes pousses. */
+const TEND_SHARE = 0.1;
+
 export interface Milestones {
   profile: string;
   firstPurchase: number | null;
@@ -92,6 +95,9 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
     while (tapDebt >= 1) {
       tapDebt--;
       const trees = s.trees[zone];
+      // De temps en temps, une touche tombe sur une pousse : elle est arrosée.
+      const young = rng() < TEND_SHARE ? trees.findIndex((x) => x.growth < 1) : -1;
+      if (young >= 0) { game.hit(zone, young); continue; }
       let k = 0;
       while (k < trees.length && trees[(treeCursor + k) % trees.length]!.growth < 1) k++;
       treeCursor = (treeCursor + (k < trees.length ? k : 0)) % trees.length;

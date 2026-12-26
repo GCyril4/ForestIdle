@@ -14,7 +14,7 @@
     "test:e2e": "playwright test",
     "sim": "tsx sim/simulate.ts",
     "icons": "node scripts/make-icons.mjs",
-    "captures": "node scripts/captures.mjs"
+    "captures": "tsx scripts/captures.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

@@ -182,7 +182,7 @@ export const BONUS = {
 
 export const PRESTIGE = {
   /** graines = (pièces gagnées dans la partie / divisor) ^ exponent */
-  divisor: 150_000, exponent: 0.25,
+  divisor: 350_000, exponent: 0.25,
   /** Gain minimal pour pouvoir replanter une nouvelle forêt. */
   minSeeds: 10,
   /** Bonus permanent de production et de coupe par graine gagnée. */
@@ -274,7 +274,7 @@ export const GOALS: readonly GoalDef[] = [
   { id: 'g2', name: 'Gagnez 30 pièces', stat: 'coinsAllTime', target: 30, coins: 5, seconds: 0 },
   { id: 'g3', name: 'Achetez la hache de fer', stat: 'axe', target: 1, coins: 15, seconds: 0 },
   { id: 'g4', name: 'Embauchez un apprenti', stat: 'producer:apprenti', target: 1, coins: 25, seconds: 0 },
-  { id: 'g5', name: 'Arrosez 3 pousses', stat: 'treesTended', target: 3, coins: 40, seconds: 0 },
+  { id: 'g5', name: 'Touchez 3 pousses pour les arroser', stat: 'treesTended', target: 3, coins: 40, seconds: 0 },
   { id: 'g6', name: 'Ayez 5 apprentis', stat: 'producer:apprenti', target: 5, coins: 120, seconds: 0 },
   { id: 'g7', name: 'Construisez une scierie', stat: 'producer:scierie', target: 1, coins: 200, seconds: 30 },
   { id: 'g8', name: 'Embauchez un bûcheron', stat: 'producer:bucheron', target: 1, coins: 250, seconds: 30 },
@@ -291,7 +291,7 @@ export const GOALS: readonly GoalDef[] = [
   { id: 'g19', name: "Débloquez l'érablière", stat: 'zones', target: 4, coins: 1e6, seconds: 60 },
   { id: 'g20', name: 'Pépinière niveau 10', stat: 'nursery', target: 10, coins: 1e6, seconds: 60 },
   { id: 'g21', name: 'Ayez 20 améliorations', stat: 'upgrades', target: 20, coins: 5e6, seconds: 60 },
-  { id: 'g22', name: 'Plantez une nouvelle forêt', stat: 'prestiges', target: 1, coins: 1_000, seconds: 120 },
+  { id: 'g22', name: 'Plantez une nouvelle forêt', stat: 'prestiges', target: 1, coins: 1_000, seconds: 0 },
   { id: 'g23', name: 'Débloquez les séquoias', stat: 'zones', target: 5, coins: 1e7, seconds: 120 },
   { id: 'g24', name: 'Gagnez 100 graines en tout', stat: 'seedsTotal', target: 100, coins: 1e7, seconds: 180 },
   { id: 'g25', name: 'Gagnez 1 000 graines en tout', stat: 'seedsTotal', target: 1_000, coins: 1e9, seconds: 300 },

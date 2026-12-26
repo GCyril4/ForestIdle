@@ -28,9 +28,15 @@ export default defineConfig({
           { src: 'icons/maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
           { src: 'icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Affichées par Chrome et Edge dans la fenêtre d'installation.
+        screenshots: [
+          { src: 'captures/etroit.webp', sizes: '720x1600', type: 'image/webp', form_factor: 'narrow', label: 'Le village sur téléphone' },
+          { src: 'captures/large.webp', sizes: '1440x900', type: 'image/webp', form_factor: 'wide', label: 'Le village sur ordinateur' },
+        ],
       },
       workbox: {
         globPatterns: ['**/*.{html,js,css,svg,png,webp,webmanifest}'],
+        globIgnores: ['captures/**'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
       },

@@ -5,7 +5,7 @@ const URL = `http://localhost:${PORT}/ForestIdle/`;
 // Sous Windows, le rendu passe par la carte graphique ; ailleurs, par le rendu logiciel de Chromium.
 const gpu = process.platform === 'win32' ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const chromium = { browserName: 'chromium' as const, launchOptions: { args: gpu } };
-const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 1 };
 
 export default defineConfig({
   testDir: 'tests/e2e',
