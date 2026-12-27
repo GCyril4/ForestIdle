@@ -1,8 +1,8 @@
 import {
-  AXES, PRODUCERS, STORAGES, UPGRADES, type ProducerId, type Stage,
+  AXES, PRODUCERS, UPGRADES, WORKSHOPS, type ProducerId, type Stage, type WorkshopId,
 } from '../src/config/balance';
 import {
-  bottleneck, isMet, milestoneMultiplier, nextZone, nurseryCost, producerCost, producerDef, steadyIncome, storageCost, zoneCost,
+  bottleneck, isMet, milestoneMultiplier, nextZone, nurseryCost, producerCost, producerDef, steadyIncome, woodWorth, workshopCost, workshopGain, zoneCost,
 } from '../src/core/economy';
 import { Game } from '../src/core/game';
 import { createState } from '../src/core/state';
@@ -73,6 +73,7 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
     lastBuy = t;
     if (e.kind === 'zone' || e.kind === 'axe') log(`${e.kind} ${e.id}`);
     if (e.kind === 'upgrade') log(`amélioration ${e.id}`);
+    if (e.kind === 'workshop' && game.state.workshops[e.id as WorkshopId] % 5 === 1) log(`atelier ${e.id} niveau ${game.state.workshops[e.id as WorkshopId]}`);
     if (e.kind === 'producer') {
       const n = game.state.producers[e.id as ProducerId];
       if (n === e.count || [10, 25, 50, 100, 150, 200].some((m) => n >= m && n - e.count < m)) log(`${n} ${e.id}`);
@@ -149,7 +150,7 @@ function decide(game: Game): void {
 
 function listOptions(game: Game): Option[] {
   const s = game.state, r = game.rates;
-  const price = r.plankYield * r.plankPrice;
+  const price = woodWorth(r);
   const tapIncome = game.woodPerHit(game.bestZone()) * price * 1.5;
   const income = Math.max(steadyIncome(r), 0) + tapIncome;
   const options: Option[] = [];
@@ -167,17 +168,16 @@ function listOptions(game: Game): Option[] {
     let value: number;
     if (p.stage === 'bois') value = unit * price * (slow === 'bois' || slow === null ? 1 : 0.35);
     else if (p.stage === 'planches') value = r.wood > 0 ? Math.min(unit, r.wood) * price * (slow === 'planches' ? 1.3 : 0.08) : 0;
-    else value = r.saw > 0 ? Math.min(unit, r.wood * r.plankYield) * r.plankPrice * (slow === 'vente' ? 1.3 : 0.08) : 0;
+    else value = r.saw > 0 ? Math.min(unit, r.wood * r.plankYield) * r.salePrice * (slow === 'vente' ? 1.3 : 0.08) : 0;
     add(p.id, cost, value, () => game.buyProducer(p.id));
   }
   const axe = AXES[s.axe + 1];
   if (axe) add('hache', axe.cost, tapIncome * (axe.power / AXES[s.axe]!.power - 1), () => game.buyAxe());
   const zone = nextZone(s);
   if (zone) add(zone.id, zoneCost(s, zone.id), income * (zone.production - 1) + tapIncome, () => game.buyZone(zone.id));
-  for (const d of STORAGES) {
-    const stage = producerDef(d.feeds).stage;
-    const speed = r.producers[d.feeds] > 0 && stage === slow ? income * 0.05 : income * 0.01;
-    add(`stock ${d.id}`, storageCost(d.id, s.storage[d.id]), speed + (game.isFull(d.id) ? tapIncome * 0.25 : tapIncome * 0.03), () => game.buyStorage(d.id));
+  for (const d of WORKSHOPS) {
+    const cost = workshopCost(d.id, s.workshops[d.id]);
+    if (cost !== null && game.canOpen(d.id)) add(d.id, cost, (income * workshopGain(d, 1) * r.plankYield * r.plankPrice) / price, () => game.buyWorkshop(d.id));
   }
   add('pépinière', nurseryCost(s.nursery), income * 0.06, () => game.buyNursery());
   for (const u of UPGRADES) {

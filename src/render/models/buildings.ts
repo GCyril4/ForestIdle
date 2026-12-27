@@ -52,8 +52,24 @@ export function tent(color: number): BufferGeometry {
   return m.build();
 }
 
-/** Scierie : le bâtiment grandit par étapes. */
+/** Abri de la scie à bras : quatre poteaux, un toit de planches, de quoi affûter. */
+function sawShelter(): BufferGeometry {
+  const m = new Model(), w = 2.5, d = 1.7;
+  m.box(w + 0.1, 0.07, d + 0.1, C.plankDark, { y: -0.01 });
+  for (const x of [-w / 2, w / 2]) { m.box(0.13, 1.75, 0.13, C.woodDark, { x, z: -d / 2 }); m.box(0.13, 1.35, 0.13, C.woodDark, { x, z: d / 2 }); }
+  for (let i = 0; i < 8; i++) m.box((w + 0.5) / 8 - 0.02, 0.07, d + 0.75, i % 2 ? C.wood : C.woodLight, { x: -(w + 0.5) / 2 + (i + 0.5) * ((w + 0.5) / 8), y: 1.52, rx: 0.23 });
+  m.box(w + 0.5, 0.06, 0.1, C.woodDark, { y: 1.33, z: d / 2 + 0.24 });
+  // Quelques planches déjà sciées, une meule et une scie accrochée.
+  for (let i = 0; i < 4; i++) m.box(1.25, 0.08, 0.7, i % 2 ? C.plank : C.plankDark, { x: -0.45, y: 0.07 + i * 0.1, z: -0.25 });
+  m.cyl(0.26, 0.26, 0.12, C.stone, { x: 0.72, y: 0.52, z: 0.1, rx: Math.PI / 2, n: 12 });
+  for (const s of [-1, 1]) m.box(0.07, 0.6, 0.07, C.woodDark, { x: 0.72 + s * 0.2, z: 0.16 });
+  m.box(1.0, 0.16, 0.03, C.metal, { x: 0.35, y: 1.0, z: -d / 2 + 0.09 });
+  return m.build();
+}
+
+/** Scierie, de l'abri (1) au grand bâtiment (4). */
 export function sawmill(stage: number): BufferGeometry {
+  if (stage <= 1) return sawShelter();
   const m = new Model();
   const w = 3.1, d = 2.3;
   m.box(w + 0.3, 0.14, d + 0.3, C.stoneDark, { y: -0.03 });
@@ -61,35 +77,50 @@ export function sawmill(stage: number): BufferGeometry {
   for (const x of [-w / 2, 0, w / 2]) for (const z of [-d / 2, d / 2]) m.box(0.16, 1.75, 0.16, C.woodDark, { x, y: 0.1, z });
   // Mur du fond en planches.
   for (let i = 0; i < 10; i++) m.box(w / 10 - 0.02, 1.7, 0.08, i % 2 ? C.wood : C.woodLight, { x: -w / 2 + (i + 0.5) * (w / 10), y: 0.14, z: -d / 2 });
-  for (let i = 0; i < 7; i++) m.box(0.08, stage > 0 ? 1.7 : 0.8, d / 7 - 0.02, i % 2 ? C.wood : C.woodLight, { x: -w / 2, y: 0.14, z: -d / 2 + (i + 0.5) * (d / 7) });
-  m.roof(w + 0.8, 0.95, d + 0.9, C.roofRed, { y: 1.85, vary: 0.05 });
+  for (let i = 0; i < 7; i++) m.box(0.08, stage > 2 ? 1.7 : 0.8, d / 7 - 0.02, i % 2 ? C.wood : C.woodLight, { x: -w / 2, y: 0.14, z: -d / 2 + (i + 0.5) * (d / 7) });
+  m.roof(w + 0.8, 0.95, d + 0.9, stage > 2 ? C.roofRed : C.woodDark, { y: 1.85, vary: 0.05 });
   m.gable(w + 0.05, 0.85, d, C.woodLight, { y: 1.85 });
   // Bois débité à l'abri : le sciage se passe dehors, sur la chaîne.
   for (const [x, n] of [[-0.75, 7], [0.75, 5]] as const) for (let i = 0; i < n; i++) m.box(1.2, 0.1, 0.8, i % 2 ? C.plank : C.plankDark, { x, y: 0.18 + i * 0.12, z: -0.45 });
-  if (stage >= 1) {
-    // Aile latérale.
+  if (stage >= 3) {
+    // Aile latérale et lanterneau vitré.
     m.box(1.5, 1.35, 1.7, C.wood, { x: w / 2 + 0.85, y: 0, z: -0.2, vary: 0.05 });
     m.roof(1.95, 0.7, 2.2, C.roofRedDark, { x: w / 2 + 0.85, y: 1.32, z: -0.2 });
     m.gable(1.5, 0.62, 1.7, C.woodLight, { x: w / 2 + 0.85, y: 1.33, z: -0.2 });
     windowPane(m, w / 2 + 0.6, 0.55, 0.68, 'z');
     windowPane(m, w / 2 + 1.62, 0.55, -0.2, 'x');
-  }
-  if (stage >= 2) {
-    // Lanterneau vitré.
     m.box(1.5, 0.55, 0.9, C.cream, { y: 2.45 });
     for (const x of [-0.45, 0.05, 0.55]) m.box(0.3, 0.3, 0.94, C.lamp, { x: x - 0.05, y: 2.58, glow: 0.8 });
     m.roof(1.8, 0.42, 1.25, C.roofRed, { y: 3 });
   }
-  if (stage >= 3) {
+  if (stage >= 4) {
+    // Cheminée de brique et étage sur l'aile.
     m.cyl(0.24, 0.34, 3.6, 0xb5654a, { x: -w / 2 - 0.25, z: -0.75, n: 8, vary: 0.09 });
     m.cyl(0.3, 0.3, 0.16, C.stoneDark, { x: -w / 2 - 0.25, y: 3.55, z: -0.75, n: 8 });
-  }
-  if (stage >= 4) {
     m.box(1.3, 0.8, 1.4, C.wood, { x: w / 2 + 0.85, y: 1.35, z: -0.2 });
     m.roof(1.8, 0.75, 2.05, C.roofRed, { x: w / 2 + 0.85, y: 2.12, z: -0.2 });
     m.gable(1.3, 0.6, 1.4, C.woodLight, { x: w / 2 + 0.85, y: 2.14, z: -0.2 });
     windowPane(m, w / 2 + 0.85, 1.55, 0.53, 'z');
   }
+  return m.build();
+}
+
+/** Deuxième scierie : plus étroite, toit bleu, une grande baie vitrée et sa cheminée. */
+export function secondMill(): BufferGeometry {
+  const m = new Model(), w = 2, d = 2.2, h = 1.95;
+  m.box(w + 0.2, 0.14, d + 0.2, C.stoneDark, { y: -0.03 });
+  for (let i = 0; i < 8; i++) m.box(w / 8 - 0.015, h, d, i % 2 ? C.cream : 0xf3dfb6, { x: -w / 2 + (i + 0.5) * (w / 8), y: 0.08, vary: 0.03 });
+  for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) m.box(0.15, h + 0.05, 0.15, C.woodDark, { x, y: 0.06, z });
+  m.gable(w + 0.04, 0.95, d, C.cream, { y: h });
+  m.roof(w + 0.5, 1.05, d + 0.62, C.roofBlue, { y: h - 0.02, vary: 0.05 });
+  // Porte d'atelier ouverte et vitrage au-dessus.
+  m.box(1.1, 1.15, 0.07, C.black, { y: 0.1, z: d / 2 + 0.02, vary: 0 });
+  m.box(1.26, 0.1, 0.12, C.woodDark, { y: 1.24, z: d / 2 + 0.03 });
+  for (const x of [-0.42, 0, 0.42]) m.box(0.32, 0.32, 0.08, C.lamp, { x, y: 1.45, z: d / 2 + 0.03, glow: 0.9, vary: 0 });
+  windowPane(m, w / 2 + 0.03, 0.85, 0.45, 'x');
+  windowPane(m, w / 2 + 0.03, 0.85, -0.45, 'x');
+  m.cyl(0.16, 0.22, 1.5, 0xb5654a, { x: -0.55, y: h + 0.35, z: -0.6, n: 8, vary: 0.09 });
+  m.cyl(0.21, 0.21, 0.12, C.stoneDark, { x: -0.55, y: h + 1.82, z: -0.6, n: 8 });
   return m.build();
 }
 

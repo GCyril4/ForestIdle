@@ -1,23 +1,26 @@
 import {
   ACHIEVEMENTS, AXES, BONUS, CHOP, CRAFT, GOALS, OFFLINE, PERKS, PRESTIGE, ZONES,
-  type AchievementDef, type BonusId, type GoalDef, type PerkId, type ProducerId, type StorageId, type ZoneId,
+  type AchievementDef, type BonusId, type GoalDef, type PerkId, type ProducerId, type StorageId, type WorkshopId, type ZoneId,
 } from '../config/balance';
 import {
-  computeRates, isMet, nextZone, nurseryCost, perkCost, producerCost, rewardIncome, seedsFor,
-  speciesOf, statValue, storageCost, upgradeDef, zoneCost, type Rates,
+  computeRates, isMet, nextZone, nurseryCost, perkCost, producerCost, rewardIncome, sawmillStage, seedsFor,
+  speciesOf, statValue, upgradeDef, woodWorth, workshopCost, workshopDef, workshopGain, zoneCost, type Rates,
 } from './economy';
-import { createState, emptyProducers, freshTrees, hitsFor, type GameState } from './state';
+import { createState, emptyProducers, emptyWorkshops, freshTrees, hitsFor, type GameState } from './state';
 
-export type PurchaseKind = 'axe' | 'producer' | 'upgrade' | 'zone' | 'nursery' | 'storage' | 'perk';
+export type PurchaseKind = 'axe' | 'producer' | 'upgrade' | 'zone' | 'nursery' | 'workshop' | 'perk';
 
 export interface GameEvents {
   /** wood : bois réellement rangé. full : une partie n'a pas trouvé de place. */
   chop: { zone: ZoneId; tree: number; wood: number; crit: boolean; felled: boolean; full: boolean };
   tend: { zone: ZoneId; tree: number };
   grown: { zone: ZoneId; tree: number };
-  saw: { wood: number; planks: number };
+  /** coins : pièces tirées des restes par les ateliers. */
+  saw: { wood: number; planks: number; coins: number };
   sell: { planks: number; coins: number };
   buy: { kind: PurchaseKind; id: string; count: number };
+  /** La scierie change d'allure : 1 à 5. */
+  evolve: { stage: number };
   goal: { goal: GoalDef; coins: number };
   achievement: { achievement: AchievementDef };
   bonusSpawn: { id: BonusId };
@@ -111,6 +114,13 @@ export class Game {
     return id === 'bois' ? this.flow.sawn > sawn * 0.02 : this.flow.sold > Math.min(sell, sawn * plankYield || sell) * 0.02;
   }
 
+  /** Pièces par seconde que rapporte un atelier en ce moment. */
+  workshopIncome(id: WorkshopId): number {
+    const r = this.rates, d = workshopDef(id), gain = workshopGain(d, this.state.workshops[id]) * r.plankPrice;
+    if (d.source === 'planches') return this.flow.sold * gain;
+    return (d.source === 'sciage' ? this.flow.sawn : r.wood) * r.plankYield * gain;
+  }
+
   private stopFlow(): void { this.income = this.flow.cut = this.flow.sawn = this.flow.sold = 0; }
 
   /**
@@ -128,7 +138,7 @@ export class Game {
     this.gainPlanks(sawn * r.plankYield);
     const sold = Math.min(s.planks, sellable);
     s.planks -= sold;
-    this.gainCoins(sold * r.plankPrice);
+    this.gainCoins(sold * r.salePrice + sawn * r.residue + r.passive * time);
     return { cut, sawn, sold };
   }
 
@@ -212,7 +222,7 @@ export class Game {
     let coins = 0, duration = 0;
     const r = this.rates;
     if (id === 'ecureuil') {
-      const tapValue = this.woodPerHit(this.bestZone()) * r.plankYield * r.plankPrice;
+      const tapValue = this.woodPerHit(this.bestZone()) * woodWorth(r);
       coins = Math.ceil(Math.max(rewardIncome(r) * BONUS.squirrelSeconds, tapValue * BONUS.squirrelHits));
       this.gainCoins(coins);
     } else if (id === 'champignon') {
@@ -288,7 +298,9 @@ export class Game {
     this.state.wood -= wood;
     const planks = wood * this.rates.plankYield;
     this.gainPlanks(planks);
-    this.emit('saw', { wood, planks });
+    const coins = wood * this.rates.residue;
+    this.gainCoins(coins);
+    this.emit('saw', { wood, planks, coins });
     return planks;
   }
 
@@ -296,7 +308,7 @@ export class Game {
     const planks = this.sellBatch();
     if (planks < 1) return 0;
     this.state.planks -= planks;
-    const coins = planks * this.rates.plankPrice;
+    const coins = planks * this.rates.salePrice;
     this.gainCoins(coins);
     this.emit('sell', { planks, coins });
     return coins;
@@ -329,7 +341,10 @@ export class Game {
     const owned = this.state.producers[id];
     if (!this.pay(producerCost(id, owned, amount))) return false;
     this.state.producers[id] = owned + amount;
-    return this.bought('producer', id, amount);
+    this.bought('producer', id, amount);
+    const stage = sawmillStage(owned + amount);
+    if (id === 'scierie' && stage > sawmillStage(owned)) this.emit('evolve', { stage });
+    return true;
   }
 
   buyUpgrade(id: string): boolean {
@@ -352,11 +367,14 @@ export class Game {
     return this.bought('nursery', String(this.state.nursery));
   }
 
-  buyStorage(id: StorageId, amount = 1): boolean {
-    if (amount < 1 || !this.pay(storageCost(id, this.state.storage[id], amount))) return false;
-    this.state.storage[id] += amount;
-    return this.bought('storage', id, amount);
+  buyWorkshop(id: WorkshopId): boolean {
+    const level = this.state.workshops[id], cost = workshopCost(id, level);
+    if (cost === null || !this.canOpen(id) || !this.pay(cost)) return false;
+    this.state.workshops[id] = level + 1;
+    return this.bought('workshop', id);
   }
+  /** Un atelier ouvert le reste ; sinon sa condition doit être remplie. */
+  canOpen(id: WorkshopId): boolean { return this.state.workshops[id] > 0 || isMet(this.state, workshopDef(id).requires); }
 
   buyPerk(id: PerkId): boolean {
     const s = this.state, cost = perkCost(s, id);
@@ -396,7 +414,7 @@ export class Game {
     s.zones = [ZONES[0]!.id];
     s.zone = ZONES[0]!.id;
     s.nursery = 0;
-    s.storage = { bois: 0, planches: 0 };
+    s.workshops = emptyWorkshops();
     s.trees = freshTrees(s.axe);
     s.run = { coins: 0, seconds: 0 };
     s.boosts = { frenzy: 0, boost: 0 };

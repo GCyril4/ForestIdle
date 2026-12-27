@@ -1,15 +1,15 @@
 import {
-  ACHIEVEMENTS, ACHIEVEMENT_BONUS, AXES, MILESTONES, NURSERY, PERKS, PRESTIGE, PRODUCERS, STORAGE, STORAGES, UPGRADES, ZONES, type PerkId, type ProducerId, type StorageId, type ZoneId,
+  ACHIEVEMENTS, ACHIEVEMENT_BONUS, AXES, MILESTONES, NURSERY, PERKS, PRESTIGE, PRODUCERS, SAWMILL_STAGES, UPGRADES, WORKSHOP_MAX, WORKSHOPS, ZONES, type PerkId, type ProducerId, type WorkshopId, type ZoneId,
 } from '../config/balance';
 import {
-  bottleneck, bulkAffordable, coinsForSeeds, isMet, maxAffordable, nextMilestone, nextZone, nurseryCost, perkCost, producerCost, seedMultiplier, speciesOf, statValue, storageCost, zoneCost,
+  bottleneck, coinsForSeeds, isMet, maxAffordable, nextMilestone, nextZone, nurseryCost, perkCost, producerCost, sawmillStage, seedMultiplier, speciesOf, statValue, workshopCost, zoneCost,
 } from '../core/economy';
 import { formatDuration, formatNumber, formatPercent, formatRate, formatTidy } from '../core/format';
 import type { Game } from '../core/game';
 import type { Thumbs } from '../render/thumbs';
 import { h, replay, setClass, setHidden, setText, setVar } from './dom';
 import { icon, type IconName } from './icons';
-import { achievementText, effectText, goalValue, requirementText, STAGE_UNIT } from './text';
+import { achievementText, effectText, goalValue, requirementText, STAGE_UNIT, workshopText } from './text';
 
 export type TabId = 'equipe' | 'outils' | 'foret' | 'succes';
 export const TABS: readonly { id: TabId; name: string; icon: IconName; title: string }[] = [
@@ -29,7 +29,10 @@ export class Shop {
   readonly panels: Record<TabId, HTMLElement>;
   private amount: Amount = 1;
   private producers = new Map<ProducerId, Row>();
-  private storages = new Map<StorageId, Row>();
+  private workshops = new Map<WorkshopId, Row>();
+  private nextWorkshops = h('div', { class: 'locked-list' });
+  private nextWorkshopsKey = '-';
+  private evolution = h('ol', { class: 'evolution', 'aria-label': 'Évolution de la scierie' });
   private axe: Row;
   private upgrades = new Map<string, Row>();
   private owned = h('div', { class: 'owned' });
@@ -93,15 +96,19 @@ export class Shop {
       this.producers.set(p.id, row);
       list.append(row.root);
     }
-    const stocks = h('div', { class: 'list' });
-    for (const d of STORAGES) {
-      const row = this.row(`storage:${d.id}`, () => this.attempt(row, () => this.game.buyStorage(d.id, this.storageQuantity(d.id))));
+    // Les allures de la scierie, sous sa ligne : on voit ce qui vient.
+    SAWMILL_STAGES.forEach((st, i) => this.evolution.append(h('li', { title: st.name }, this.thumbs.image(`mill:${i + 1}`), h('span', {}, `Niv. ${st.level}`))));
+    this.producers.get('scierie')!.root.after(this.evolution);
+
+    const shops = h('div', { class: 'list' });
+    for (const d of WORKSHOPS) {
+      const row = this.row(`workshop:${d.id}`, () => this.attempt(row, () => this.game.buyWorkshop(d.id)));
       setText(row.title, d.name);
-      row.root.dataset.id = `stock-${d.id}`;
-      this.storages.set(d.id, row);
-      stocks.append(row.root);
+      row.root.dataset.id = d.id;
+      this.workshops.set(d.id, row);
+      shops.append(row.root);
     }
-    return h('div', {}, seg, this.chain.root, list, h('h3', {}, 'Stocks'), h('p', { class: 'hint' }, 'Un stock plein bloque l\'étape d\'avant. La hache, les scieries et les camions ajoutent aussi de la place.'), stocks);
+    return h('div', {}, seg, this.chain.root, list, h('h3', {}, 'Ateliers'), h('p', { class: 'hint' }, 'Des investissements au choix. Ils ajoutent des pièces à votre chaîne, sans jamais la ralentir.'), shops, this.nextWorkshops);
   }
 
   private buildTools(): HTMLElement {
@@ -174,10 +181,6 @@ export class Shop {
     if (this.amount !== 'max') return this.amount;
     return Math.max(1, maxAffordable(id, this.game.state.producers[id], this.game.state.coins));
   }
-  private storageQuantity(id: StorageId): number {
-    if (this.amount !== 'max') return this.amount;
-    return Math.max(1, bulkAffordable(STORAGES.find((d) => d.id === id)!, this.game.state.storage[id], this.game.state.coins));
-  }
   private price(row: Row, cost: number | null, coins: number, note = '', currency: 'coin' | 'seed' = 'coin'): void {
     const ok = cost !== null && coins >= cost;
     setClass(row.button, 'ready', ok);
@@ -197,17 +200,18 @@ export class Shop {
     if (k !== null) setVar(row.bar, '--k', String(Math.round(Math.min(1, Math.max(0, k)) * 200) / 200));
   }
 
-  /** Amène la ligne d'un stock sous les yeux et la fait briller. */
-  reveal(id: StorageId): void {
-    const { root } = this.storages.get(id)!;
-    root.scrollIntoView({ block: 'center' });
-    replay(root, 'bought');
+  /** Amène la ligne de la scierie ou d'un atelier sous les yeux et la fait briller. */
+  reveal(id: string): void {
+    const row = this.producers.get(id as ProducerId) ?? this.workshops.get(id as WorkshopId);
+    if (!row || row.root.hidden) return;
+    row.root.scrollIntoView({ block: 'center' });
+    replay(row.root, 'bought');
   }
 
   /** Y a-t-il quelque chose à acheter ou à prendre dans cet onglet ? */
   hasNews(tab: TabId): boolean {
     const g = this.game, s = g.state;
-    if (tab === 'equipe') return PRODUCERS.some((p) => this.revealed(p.id) && s.coins >= producerCost(p.id, s.producers[p.id], 1)) || STORAGES.some((d) => g.isFull(d.id) && s.coins >= storageCost(d.id, s.storage[d.id]));
+    if (tab === 'equipe') return PRODUCERS.some((p) => this.revealed(p.id) && s.coins >= producerCost(p.id, s.producers[p.id], 1)) || WORKSHOPS.some((d) => { const c = workshopCost(d.id, s.workshops[d.id]); return c !== null && s.coins >= c && g.canOpen(d.id); });
     if (tab === 'outils') {
       const axe = AXES[s.axe + 1];
       return (!!axe && s.coins >= axe.cost) || UPGRADES.some((u) => !s.upgrades.includes(u.id) && s.coins >= u.cost && isMet(s, u.requires));
@@ -239,10 +243,10 @@ export class Shop {
     if (slow) {
       setText(this.chain.parts.bois, `${formatRate(r.wood)}/s`);
       setText(this.chain.parts.planches, `${formatRate(r.saw * r.plankYield)}/s`);
-      setText(this.chain.parts.vente, `${formatRate(r.sell * r.plankPrice)}/s`);
+      setText(this.chain.parts.vente, `${formatRate(r.sell * r.salePrice)}/s`);
       for (const k of ['bois', 'planches', 'vente'] as const) setClass(this.chain.parts[k].parentElement!, 'slow', k === slow);
       setText(this.chain.tip, slow === 'bois' ? 'Le bois manque : embauchez pour couper plus.'
-        : slow === 'planches' ? (s.producers.scierie ? 'Le bois attend : ajoutez une scierie.' : 'Une scierie sciera le bois à votre place.')
+        : slow === 'planches' ? (s.producers.scierie ? 'Le bois attend : améliorez la scierie.' : 'Une scierie sciera le bois à votre place.')
           : s.producers.camion ? 'Les planches attendent : ajoutez un camion.' : 'Un camion vendra les planches à votre place.');
     }
     let teaser = false;
@@ -257,24 +261,36 @@ export class Shop {
       if (hint) { setText(row.title, 'Bientôt'); setText(row.badge, ''); setText(row.line, 'Gagnez encore des pièces pour le découvrir.'); setText(row.sub, ''); this.progress(row, null); this.price(row, p.cost, -1); continue; }
       if (!seen) continue;
       setText(row.title, p.name);
-      setText(row.badge, n > 0 ? String(n) : '');
+      setText(row.badge, n > 0 ? (p.leveled ? `Niv. ${n}` : String(n)) : '');
       const unit = STAGE_UNIT[p.stage];
       setText(row.line, n > 0 ? `${formatRate(r.producers[p.id])} ${unit}` : p.text);
       const next = nextMilestone(n), prev = MILESTONES.filter((m) => m <= n).at(-1) ?? 0;
-      setText(row.sub, n > 0 && next ? `×2 à ${next}` : '');
+      setText(row.sub, p.leveled ? r.woodCap === r.plankCap ? `Stocks : ${formatNumber(r.woodCap)} chacun` : `Stocks : ${formatNumber(r.woodCap)} bois, ${formatNumber(r.plankCap)} planches` : n > 0 && next ? `×2 à ${next}` : '');
       this.progress(row, n > 0 && next ? (n - prev) / (next - prev) : null);
       const q = this.quantity(p.id);
-      this.price(row, producerCost(p.id, n, q), s.coins, `Acheter ${q > 1 ? q : ''}`.trim());
+      this.price(row, producerCost(p.id, n, q), s.coins, `${p.leveled && n > 0 ? 'Améliorer' : p.leveled ? 'Construire' : 'Acheter'} ${q > 1 ? q : ''}`.trim());
     }
-    for (const d of STORAGES) {
-      const row = this.storages.get(d.id)!, level = s.storage[d.id], q = this.storageQuantity(d.id);
-      const feeds = PRODUCERS.find((p) => p.id === d.feeds)!.plural.toLowerCase();
-      setText(row.badge, level ? `Niv. ${level}` : '');
-      setText(row.line, `Place\u00a0+${formatPercent(STORAGE.capacityPerLevel * q)}, ${feeds}\u00a0+${formatPercent(STORAGE.speedPerLevel * q)}`);
-      setText(row.sub, d.id === 'bois' ? `Place pour ${formatNumber(r.woodCap)} bois` : `Place pour ${formatNumber(r.plankCap)} planches`);
-      this.progress(row, this.game.fill(d.id));
-      setClass(row.root, 'full', this.game.isFull(d.id));
-      this.price(row, storageCost(d.id, level, q), s.coins, `Agrandir ${q > 1 ? q : ''}`.trim());
+    const stage = sawmillStage(s.producers.scierie), mill = this.producers.get('scierie')!;
+    this.thumbs.assign(mill.img, `mill:${Math.max(1, stage)}`);
+    setHidden(this.evolution, stage === 0);
+    [...this.evolution.children].forEach((el, i) => { setClass(el, 'done', i < stage); setClass(el, 'on', i === stage - 1); setClass(el, 'next', i === stage); });
+
+    const locked: string[] = [];
+    for (const d of WORKSHOPS) {
+      const row = this.workshops.get(d.id)!, level = s.workshops[d.id], open = this.game.canOpen(d.id);
+      setHidden(row.root, !open);
+      if (!open) { if (locked.length < 2) locked.push(d.id); continue; }
+      const cost = workshopCost(d.id, level);
+      setText(row.badge, level ? `${level}/${WORKSHOP_MAX}` : '');
+      setText(row.line, level ? workshopText(d, level) : d.text);
+      setText(row.sub, level ? `+${formatRate(this.game.workshopIncome(d.id))} pièces/s` : workshopText(d, 1));
+      this.progress(row, level ? level / WORKSHOP_MAX : null);
+      this.price(row, cost, s.coins, cost === null ? '' : level ? 'Agrandir' : 'Ouvrir');
+    }
+    const key = locked.join();
+    if (key !== this.nextWorkshopsKey) {
+      this.nextWorkshopsKey = key;
+      this.nextWorkshops.replaceChildren(...locked.map((id) => { const d = WORKSHOPS.find((x) => x.id === id)!; return h('div', { class: 'locked' }, icon('lock'), h('span', {}, h('b', {}, d.name), requirementText(d.requires))); }));
     }
   }
 

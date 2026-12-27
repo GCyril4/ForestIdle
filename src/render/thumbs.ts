@@ -27,7 +27,7 @@ function vehicle(v: VehicleModel, ...extra: [BufferGeometry, Matrix4?][]): Buffe
 const PRODUCER: Record<ProducerId, () => BufferGeometry> = {
   apprenti: () => person(apprenticeBody()),
   bucheron: () => person(lumberjackBody()),
-  scierie: () => geometry('sawmill:1'),
+  scierie: () => geometry('mill:1'),
   tracteur: () => vehicle(tractor, [logLoad()]),
   camion: () => vehicle(truck, [plankLoad()]),
   abatteuse: () => vehicle(harvester, [harvesterArm(), at(0, 1.1, 1.05)]),
@@ -44,7 +44,7 @@ function build(key: string): BufferGeometry {
   if (key === 'prop:roue') return waterWheel();
   return geometry(key);
 }
-const ANGLE: Record<string, number> = { producer: 0.5, axe: 0.55, tree: 0.7, 'producer:tracteur': 0.95, 'producer:camion': 0.35, 'producer:abatteuse': 0.3, 'producer:scierie': 0, 'prop:roue': 0.35 };
+const ANGLE: Record<string, number> = { producer: 0.5, axe: 0.55, tree: 0.7, 'producer:tracteur': 0.95, 'producer:camion': 0.35, 'producer:abatteuse': 0.3, workshop: 0, mill: 0.1, 'prop:roue': 0.35 };
 
 /**
  * Vignettes de la boutique : rendues à partir des vrais modèles du jeu,

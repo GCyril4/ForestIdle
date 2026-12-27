@@ -1,5 +1,5 @@
 import {
-  AXES, GOALS, PERKS, PRODUCERS, STORAGES, UPGRADES, ZONES, type BonusId, type PerkId, type ProducerId, type ZoneId,
+  AXES, GOALS, PERKS, PRODUCERS, UPGRADES, WORKSHOP_MAX, WORKSHOPS, ZONES, type BonusId, type PerkId, type ProducerId, type ZoneId,
 } from '../config/balance';
 import { createState, hitsFor, SAVE_VERSION, type GameState } from './state';
 
@@ -20,6 +20,17 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   },
   // v2 : stocks sans limite. L'objectif « Agrandissez un stock » s'insère en 7e place.
   2: (raw) => ({ ...raw, goal: typeof raw.goal === 'number' && raw.goal >= 6 ? raw.goal + 1 : raw.goal }),
+  // v3 : stocks agrandis à part. Leur prix est rendu, la scierie s'en charge ; trois objectifs s'insèrent.
+  3: (raw) => {
+    const storage = isObject(raw.storage) ? raw.storage : {};
+    const spent = (first: number, level: unknown) => (first * (2.5 ** int(level, 0, 0, 200) - 1)) / 1.5;
+    const goal = int(raw.goal, 0);
+    return {
+      ...raw,
+      coins: num(raw.coins, 0) + Math.ceil(spent(90, storage.bois) + spent(110, storage.planches)),
+      goal: goal + [13, 16, 20].filter((at) => goal >= at).length,
+    };
+  },
 };
 
 function isObject(v: unknown): v is Raw { return typeof v === 'object' && v !== null && !Array.isArray(v); }
@@ -53,8 +64,8 @@ export function parseState(input: unknown, now: number): GameState {
   s.zones = ZONES.filter((z, i) => i === 0 || zones.includes(z.id)).map((z) => z.id);
   s.zone = s.zones.includes(raw.zone as ZoneId) ? (raw.zone as ZoneId) : 'clairiere';
   s.nursery = int(raw.nursery, 0);
-  const storage = isObject(raw.storage) ? raw.storage : {};
-  for (const d of STORAGES) s.storage[d.id] = int(storage[d.id], 0);
+  const workshops = isObject(raw.workshops) ? raw.workshops : {};
+  for (const w of WORKSHOPS) s.workshops[w.id] = int(workshops[w.id], 0, 0, WORKSHOP_MAX);
   const trees = isObject(raw.trees) ? raw.trees : {};
   for (const z of ZONES) {
     const list = Array.isArray(trees[z.id]) ? (trees[z.id] as unknown[]) : [];

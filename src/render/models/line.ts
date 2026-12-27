@@ -17,7 +17,6 @@ const LOG_RACKS = [[3, 3], [4, 4], [5, 5], [6, 5]] as const;
 /** Couches de quatre planches d'un dépôt, selon sa taille. */
 const PLANK_LAYERS = [4, 6, 9, 12] as const;
 export const RACK_TIERS = 4;
-export const rackTier = (level: number): number => (level >= 9 ? 3 : level >= 4 ? 2 : level >= 1 ? 1 : 0);
 
 /** Où poser chaque bûche ou planche, du bas vers le haut : en montrer n suffit à remplir le tas. */
 export function slots(kind: StorageId, tier: number): Matrix4[] {
@@ -46,6 +45,9 @@ export const pileLog = (): BufferGeometry => new Model().log(LOG_R, 1.7, C.bark,
 /** Une planche couvre la longueur (1,8) ou, tournée, la largeur du tas : même pièce dans les deux sens. */
 export const pilePlank = (): BufferGeometry => new Model().box(1.72, 0.095, 0.25, C.plank, { vary: 0.07 }).build();
 
+/** Taille des rangements selon l'allure de la scierie. */
+export const rackTier = (stage: number): number => Math.min(RACK_TIERS - 1, Math.max(0, stage - 1));
+
 /** Socle et montants : leur hauteur montre la place disponible, même quand le tas est vide. */
 export function rack(kind: StorageId, tier: number): BufferGeometry {
   const m = new Model();
@@ -70,13 +72,6 @@ export function rack(kind: StorageId, tier: number): BufferGeometry {
   }
   return m.build();
 }
-/** Vignette de la boutique : un rangement bien rempli. */
-export function filledRack(kind: StorageId): BufferGeometry {
-  const m = new Model().merge(rack(kind, 1));
-  const piece = kind === 'bois' ? pileLog() : pilePlank(), all = slots(kind, 1);
-  all.slice(0, Math.ceil(all.length * 0.75)).forEach((at) => m.merge(piece, kind === 'planches' ? fit(at) : at));
-  return m.build();
-}
 /** Raccourcit les planches posées en travers à la largeur du tas. */
 export function fit(at: Matrix4): Matrix4 {
   return Math.abs(at.elements[0]!) > 0.5 ? at : at.clone().scale(new Vector3(0.68, 1, 1.6));
@@ -94,11 +89,44 @@ export function belt(length: number): BufferGeometry {
   for (const x of [0, length]) m.cyl(0.085, 0.085, 0.58, C.metal, { x, y: BELT_Y - 0.085, z: -0.29, rx: Math.PI / 2, n: 8 });
   return m.build();
 }
+/** Lit de rouleaux en bois : le tapis d'avant le tapis. */
+export function rollers(length: number): BufferGeometry {
+  const m = new Model();
+  for (const s of [-1, 1]) m.box(length + 0.06, 0.12, 0.09, C.wood, { x: length / 2, y: BELT_Y - 0.13, z: s * 0.31 });
+  const n = Math.round(length / 0.26);
+  for (let i = 0; i <= n; i++) m.cyl(0.06, 0.06, 0.56, C.woodLight, { x: (i / n) * length, y: BELT_Y - 0.06, z: -0.28, rx: Math.PI / 2, n: 7 });
+  for (const x of [0.1, length - 0.1]) for (const s of [-1, 1]) m.box(0.1, BELT_Y - 0.1, 0.1, C.woodDark, { x, z: s * 0.31 });
+  return m.build();
+}
 export const slat = (): BufferGeometry => new Model().box(0.07, 0.03, 0.56, 0x857a70, { vary: 0.02 }).build();
 export const beltLog = (): BufferGeometry => new Model().log(LOG_R, LOG_LENGTH, C.bark, C.woodCut, { vary: 0.08 }).build();
 export const beltPlank = (): BufferGeometry => new Model().box(LOG_LENGTH, 0.085, 0.22, C.plank, { vary: 0.06 }).build();
 
 export const MACHINE_LENGTH = 1.24;
+/** Scie battante : un caisson de bois et un portique où la lame monte et descend. */
+export function frameSaw(): BufferGeometry {
+  const m = new Model(), w = MACHINE_LENGTH * 0.86;
+  m.box(w, BELT_Y - 0.06, 0.86, C.woodDark, {});
+  for (let i = 0; i < 5; i++) m.box(w / 5 - 0.015, 0.44, 0.84, i % 2 ? C.wood : C.woodLight, { x: -w / 2 + (i + 0.5) * (w / 5), y: BELT_Y - 0.06 });
+  for (const s of [-1, 1]) m.box(0.04, 0.36, 0.56, C.black, { x: s * (w / 2 + 0.005), y: BELT_Y, vary: 0 });
+  for (const s of [-1, 1]) {
+    m.box(0.14, 1.95, 0.14, C.woodDark, { z: s * 0.5 });
+    m.box(0.1, 0.62, 0.1, C.woodDark, { x: 0.26, y: 0.1, z: s * 0.5, rz: 0.5 });
+  }
+  m.box(0.2, 0.15, 1.26, C.woodDark, { y: 1.88 });
+  m.roof(0.62, 0.3, 1.5, C.roofRed, { y: 2.04, ry: Math.PI / 2 });
+  m.cone(0.26, 0.18, C.woodCut, { x: 0.15, z: 0.72, n: 8, rough: 0.05, vary: 0.08 });
+  return m.build();
+}
+/** Cadre mobile de la scie battante, posé sur sa position moyenne. */
+export function sawFrame(): BufferGeometry {
+  const m = new Model();
+  for (const y of [0, 0.62]) m.box(0.09, 0.08, 0.84, C.wood, { y });
+  for (const s of [-1, 1]) m.box(0.08, 0.7, 0.07, C.wood, { z: s * 0.4 });
+  for (const z of [-0.13, 0.13]) { m.box(0.03, 0.6, 0.12, C.metal, { y: 0.05, z, vary: 0.02 }); for (let i = 0; i < 6; i++) m.box(0.035, 0.05, 0.05, C.white, { y: 0.08 + i * 0.095, z: z + 0.07 }); }
+  return m.build();
+}
+
 /** Machine de sciage : la bûche entre d'un côté, les planches sortent de l'autre. Les lames dépassent du capot. */
 export function sawMachine(stage: number): BufferGeometry {
   const m = new Model(), w = MACHINE_LENGTH, d = 0.94;
@@ -118,9 +146,31 @@ export function sawMachine(stage: number): BufferGeometry {
   return m.build();
 }
 /** Nombre de lames sur l'axe, selon le stade de la scierie. */
-export const bladesFor = (stage: number): number => (stage >= 3 ? 3 : stage >= 1 ? 2 : 1);
+export const bladesFor = (stage: number): number => (stage >= 4 ? 3 : 2);
 
-/** Avant la première scierie : un chevalet et sa scie à main. */
+/** Hauteur de la bûche posée sur le banc de la scie à bras. */
+export const BENCH_Y = 0.74;
+/** Banc de la scie à bras : deux chevalets, la bûche se pose entre les croix. */
+export function sawBench(): BufferGeometry {
+  const m = new Model();
+  for (const x of [-0.42, 0.42]) {
+    for (const s of [-1, 1]) m.box(0.1, 0.98, 0.1, C.woodDark, { x, z: s * 0.3, rx: -s * 0.62 });
+    m.box(0.08, 0.08, 0.5, C.wood, { x, y: 0.24, z: -0.25 });
+  }
+  m.box(0.92, 0.08, 0.08, C.wood, { y: 0.3 });
+  m.cone(0.36, 0.14, C.woodCut, { z: 0.04, n: 9, rough: 0.05, vary: 0.08 });
+  return m.build();
+}
+/** Longue scie à deux poignées, le long de z. */
+export function longSaw(): BufferGeometry {
+  const m = new Model();
+  m.box(0.028, 0.15, 1.5, C.metal, { vary: 0.02 });
+  for (let i = 0; i < 13; i++) m.box(0.03, 0.05, 0.05, C.white, { y: -0.035, z: -0.66 + i * 0.11, rx: Math.PI / 4 });
+  for (const s of [-1, 1]) m.box(0.06, 0.34, 0.06, C.wood, { y: 0.04, z: s * 0.78 });
+  return m.build();
+}
+
+/** Avant la scierie : un chevalet et sa scie à main. */
 export function sawhorse(): BufferGeometry {
   const m = new Model();
   for (const x of [-0.36, 0.36]) for (const s of [-1, 1]) m.box(0.08, 0.78, 0.08, C.woodDark, { x, z: s * 0.2, rx: s * 0.5 });

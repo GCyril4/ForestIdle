@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ACHIEVEMENT_BONUS, ACHIEVEMENTS, AXES, BONUS, CHOP, CRAFT, OFFLINE, PRESTIGE, SPECIES, STORAGE } from '../../src/config/balance';
-import { coinsForSeeds, computeRates, producerCost, steadyIncome, storageCost } from '../../src/core/economy';
+import { ACHIEVEMENT_BONUS, ACHIEVEMENTS, AXES, BONUS, CHOP, CRAFT, OFFLINE, PRESTIGE, SAWMILL_STAGES, SPECIES, STORAGE, WORKSHOP_MAX, WORKSHOPS } from '../../src/config/balance';
+import { coinsForSeeds, computeRates, producerCost, steadyIncome, workshopCost, workshopDef, workshopGain } from '../../src/core/economy';
 import { Game } from '../../src/core/game';
 import { createState } from '../../src/core/state';
 
@@ -112,27 +112,35 @@ describe('stocks', () => {
     expect(g.saw()).toBe(7);
     expect(g.state.planks).toBe(g.rates.plankCap);
   });
-  it('agrandir un stock ajoute de la place et de la vitesse', () => {
+  it('chaque niveau de scierie augmente la vitesse et les deux stocks', () => {
     const g = newGame();
-    g.state.producers.scierie = 4;
-    g.state.coins = 1e6;
-    g.invalidate();
-    const { woodCap, plankCap, saw } = g.rates;
-    expect(g.buyStorage('bois', 2)).toBe(true);
-    expect(g.state.coins).toBe(1e6 - storageCost('bois', 0, 2));
-    expect(g.rates.saw).toBeCloseTo(saw * (1 + 2 * STORAGE.speedPerLevel));
-    expect(g.rates.woodCap).toBeGreaterThan(woodCap * (1 + 2 * STORAGE.capacityPerLevel) - 2);
-    expect(g.rates.plankCap).toBe(plankCap);
+    g.state.coins = 1e9;
+    let last = { ...g.rates };
+    for (let level = 1; level <= 30; level++) {
+      expect(g.buyProducer('scierie')).toBe(true);
+      const now = g.rates;
+      expect(now.saw).toBeGreaterThan(last.saw);
+      expect(now.woodCap).toBeGreaterThan(last.woodCap);
+      expect(now.plankCap).toBeGreaterThan(last.plankCap);
+      last = { ...now };
+    }
   });
-  it('la hache, les scieries et les camions agrandissent aussi les stocks', () => {
+  it('la hache agrandit aussi les stocks, pas les camions', () => {
     const s = createState(0), base = computeRates(s);
-    s.producers.scierie = 3;
-    expect(computeRates(s).woodCap).toBeGreaterThan(base.woodCap);
     s.producers.camion = 3;
-    expect(computeRates(s).plankCap).toBeGreaterThan(base.plankCap);
-    s.producers.scierie = s.producers.camion = 0;
+    expect(computeRates(s)).toMatchObject({ woodCap: base.woodCap, plankCap: base.plankCap });
     s.axe = 2;
     expect(computeRates(s).woodCap).toBeGreaterThan(base.woodCap);
+  });
+  it('annonce chaque nouvelle allure de la scierie, une fois', () => {
+    const g = newGame(), seen: number[] = [];
+    g.on('evolve', (e) => seen.push(e.stage));
+    g.state.coins = 1e30;
+    for (let i = 0; i < 12; i++) g.buyProducer('scierie');
+    g.buyProducer('scierie', 100);
+    expect(seen).toEqual([1, 2, SAWMILL_STAGES.length]);
+    g.buyProducer('apprenti', 100);
+    expect(seen.length).toBe(3);
   });
   it('un vieux stock trop grand est conservé, puis se vide', () => {
     const g = newGame();
@@ -181,6 +189,60 @@ describe('stocks', () => {
     const report = g.catchUp(8 * 3600)!;
     expect(report).toMatchObject({ coins: 0, stopped: 'planches' });
     expect(report.planks).toBeCloseTo(g.rates.plankCap, 4);
+  });
+});
+
+describe('ateliers', () => {
+  const chain = () => { const g = newGame(); Object.assign(g.state.producers, { apprenti: 20, scierie: 40, camion: 40 }); g.state.achievements = ACHIEVEMENTS.map((a) => a.id); g.invalidate(); return g; };
+  const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 10; i++) g.tick(0.1); return g.state.coins; };
+  it('s\'ouvrent sous condition, coûtent leur prix et s\'arrêtent au niveau maximal', () => {
+    const g = newGame();
+    g.state.coins = 1e6;
+    expect(g.buyWorkshop('ecorce')).toBe(false);
+    g.state.producers.scierie = 5;
+    expect(g.buyWorkshop('ecorce')).toBe(true);
+    expect(g.state.coins).toBe(1e6 - workshopCost('ecorce', 0)!);
+    g.state.coins = 1e12;
+    while (g.buyWorkshop('ecorce'));
+    expect(g.state.workshops.ecorce).toBe(WORKSHOP_MAX);
+    expect(workshopCost('ecorce', WORKSHOP_MAX)).toBeNull();
+  });
+  it('rapportent exactement la part annoncée', () => {
+    const base = run(chain(), 300);
+    const gain = (id: 'ecorce' | 'palettes' | 'sirop') => { const g = chain(); g.state.workshops[id] = 5; g.invalidate(); return run(g, 300) / base; };
+    for (const id of ['ecorce', 'palettes', 'sirop'] as const) expect(gain(id), id).toBeCloseTo(1 + workshopGain(workshopDef(id), 5), 2);
+  });
+  it('la somme de leurs revenus et des planches fait le revenu total', () => {
+    const g = chain();
+    for (const w of WORKSHOPS) g.state.workshops[w.id] = 4;
+    g.invalidate();
+    run(g, 60);
+    const extra = WORKSHOPS.reduce((a, w) => a + g.workshopIncome(w.id), 0);
+    expect((extra + g.flow.sold * g.rates.plankPrice) / g.income).toBeCloseTo(1, 3);
+    expect(g.income / steadyIncome(g.rates)).toBeCloseTo(1, 3);
+  });
+  it('comptent aussi quand on scie et vend à la main', () => {
+    const g = newGame();
+    g.state.workshops.ecorce = 10;
+    g.state.workshops.palettes = 10;
+    g.state.wood = 10;
+    g.invalidate();
+    const seen: number[] = [];
+    g.on('saw', (e) => seen.push(e.coins));
+    g.saw();
+    expect(seen[0]).toBeCloseTo(10 * CRAFT.plankPrice * workshopGain(workshopDef('ecorce'), 10));
+    expect(g.sell()).toBeCloseTo(10 * CRAFT.plankPrice * (1 + workshopGain(workshopDef('palettes'), 10)));
+  });
+  it('ne transforment jamais plus que toutes les planches', () => {
+    expect(WORKSHOPS.filter((w) => w.source === 'planches').reduce((a, w) => a + w.share * WORKSHOP_MAX, 0)).toBeLessThanOrEqual(1);
+  });
+  it('la cabane à sucre rapporte même quand la chaîne est bloquée', () => {
+    const g = newGame();
+    g.state.producers.apprenti = 10;
+    g.state.workshops.sirop = 2;
+    g.invalidate();
+    expect(run(g, 60)).toBeGreaterThan(0);
+    expect(g.catchUp(3600)!.coins).toBeGreaterThan(0);
   });
 });
 
@@ -284,11 +346,11 @@ describe('prestige', () => {
     const s = g.state;
     s.run.coins = coinsForSeeds(PRESTIGE.minSeeds) * 1.01;
     Object.assign(s.producers, { apprenti: 50 });
-    s.coins = 1e9; s.axe = 4; s.upgrades = ['pierre']; s.zones = ['clairiere', 'sapiniere']; s.nursery = 5; s.storage = { bois: 4, planches: 3 };
+    s.coins = 1e9; s.axe = 4; s.upgrades = ['pierre']; s.zones = ['clairiere', 'sapiniere']; s.nursery = 5; s.workshops.ecorce = 4;
     s.achievements = ['taps1'];
     g.invalidate();
     expect(g.prestige()).toBe(PRESTIGE.minSeeds);
-    expect(s).toMatchObject({ coins: 0, axe: 0, upgrades: [], zones: ['clairiere'], nursery: 0, storage: { bois: 0, planches: 0 }, seeds: PRESTIGE.minSeeds, seedsTotal: PRESTIGE.minSeeds });
+    expect(s).toMatchObject({ coins: 0, axe: 0, upgrades: [], zones: ['clairiere'], nursery: 0, workshops: createState(0).workshops, seeds: PRESTIGE.minSeeds, seedsTotal: PRESTIGE.minSeeds });
     expect(s.producers.apprenti).toBe(0);
     expect(s.achievements).toContain('taps1');
     expect(s.achievements).toContain('pres1');

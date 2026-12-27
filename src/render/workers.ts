@@ -2,6 +2,7 @@ import { DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Object3D, Quaternion, 
 import type { ZoneId } from '../config/balance';
 import type { GameState } from '../core/state';
 import type { Forest, TreeView } from './forest';
+import { uv } from './palette';
 import { CAMP, groundHeight, ZONE_CENTER, type Spot } from './layout';
 import { solid } from './material';
 import { apprenticeBody, armsModel, carriedLogModel, HIP, legModel, lumberjackBody, SHOULDER } from './models/people';
@@ -16,6 +17,10 @@ interface Worker {
   x: number; z: number; angle: number;
   mode: 'walk' | 'chop' | 'carry' | 'wait'; t: number; hits: number; step: number; size: number; speed: number;
 }
+
+/** Dans la clairière, on passe à gauche des ateliers, pas au travers. v : ligne qui sépare les arbres du camp. */
+const GATE = { u: -5.3, v: 0.9 };
+const vOf = (s: Spot) => (s.x + s.z) * Math.SQRT1_2;
 
 /** Nombre d'ouvriers visibles pour un effectif donné. */
 export const visibleWorkers = (n: number): number => (n <= 4 ? n : Math.min(MAX_EACH, 4 + Math.floor((n - 2) / 6)));
@@ -50,7 +55,7 @@ export class Workers {
       for (const w of mine.slice(want)) { if (w.tree) this.used.delete(w.tree); this.list.splice(this.list.indexOf(w), 1); }
       for (let i = mine.length; i < want; i++) {
         // Ils arrivent devant la chaîne de sciage : personne ne traverse les tapis.
-        const spawn = kind ? { x: CAMP.plankPile.x + 1.2, z: CAMP.plankPile.z - 0.9 } : CAMP.logPile;
+        const spawn = { x: CAMP.logPile.x + 0.8, z: CAMP.logPile.z + 1.2 };
         this.list.push({ kind, slot: i, zone: 'clairiere', tree: null, x: spawn.x + 1 + Math.random(), z: spawn.z + 1.5 + Math.random(), angle: 0, mode: 'wait', t: 0.4 + i * 0.1, hits: 0, step: Math.random() * 6, size: 0, speed: 0.9 + Math.random() * 0.25 });
       }
       // Les apprentis restent surtout au camp, les bûcherons se répartissent dans les zones.
@@ -68,14 +73,18 @@ export class Workers {
     return options[Math.floor(Math.random() * options.length)]!;
   }
   private dropPoint(w: Worker): Spot {
-    if (w.zone === 'clairiere') return { x: CAMP.logPile.x + 0.7 + (w.slot % 3) * 0.5, z: CAMP.logPile.z + 1.4 + (w.slot % 2) * 0.4 };
+    if (w.zone === 'clairiere') return { x: CAMP.logPile.x + 1.7 + (w.slot % 3) * 0.5, z: CAMP.logPile.z + 2.7 + (w.slot % 2) * 0.4 };
     const c = ZONE_CENTER[w.zone], d = Math.hypot(c.x, c.z);
     return { x: c.x - (c.x / d) * (3.6 + (w.slot % 3) * 0.4), z: c.z - (c.z / d) * (3.6 + (w.slot % 2) * 0.5) };
   }
-  private walk(w: Worker, to: Spot, stop: number, dt: number): boolean {
+  private walk(w: Worker, goal: Spot, stop: number, dt: number): boolean {
+    let to = goal;
+    const up = vOf(goal) < GATE.v;
+    if (w.zone === 'clairiere' && vOf(w) < GATE.v !== up) { const [x, z] = uv(GATE.u + (w.slot % 4) * 0.2, GATE.v + (up ? -0.5 : 0.5)); to = { x, z }; }
     const dx = to.x - w.x, dz = to.z - w.z, d = Math.hypot(dx, dz);
-    if (d <= stop) return true;
-    const v = Math.min(d - stop + 0.01, dt * 1.75 * w.speed * (w.mode === 'carry' ? 0.82 : 1));
+    if (to === goal && d <= stop) return true;
+    if (d < 0.01) return false;
+    const v = Math.min(to === goal ? d - stop + 0.01 : d, dt * 1.75 * w.speed * (w.mode === 'carry' ? 0.82 : 1));
     w.x += (dx / d) * v; w.z += (dz / d) * v;
     w.step += dt * 10 * w.speed;
     this.turn(w, Math.atan2(dx, dz), dt);

@@ -57,3 +57,14 @@ export function armsModel(): BufferGeometry {
 export function carriedLogModel(): BufferGeometry {
   return new Model().log(0.11, 0.85, C.bark, C.woodCut, { ry: Math.PI / 2 }).build();
 }
+
+/** Scieur, bras tendus vers la poignée de la longue scie (devant lui, à z = 0,38). */
+export function sawyer(kind: 0 | 1): BufferGeometry {
+  const m = new Model().merge(kind ? lumberjackBody() : apprenticeBody());
+  for (const s of [-1, 1]) {
+    m.box(0.14, HIP, 0.16, C.blueDark, { x: s * 0.11, z: s * 0.06 }).box(0.16, 0.1, 0.24, C.barkDark, { x: s * 0.11, z: s * 0.06 + 0.03 });
+    m.box(0.11, 0.42, 0.11, C.cream, { x: s * 0.21, y: SHOULDER - 0.02, z: 0.04, rx: Math.PI / 2 - 0.1, rz: s * 0.42 });
+    m.box(0.09, 0.09, 0.09, kind ? C.skin2 : C.skin, { x: s * 0.05, y: SHOULDER - 0.02, z: 0.38 });
+  }
+  return m.build();
+}

@@ -128,6 +128,9 @@ export class Stage {
   setZoom(z: number, instant = false): void { this.zoomGoal = z; if (instant) this.zoom = z; }
   bump(strength: number): void { this.shake = Math.max(this.shake, strength); }
 
+  /** Point visé et zoom demandé, pour y revenir plus tard. */
+  get view(): { x: number; z: number; zoom: number } { return { x: this.goal.x, z: this.goal.z, zoom: this.zoomGoal }; }
+
   /** Hauteur de scène visible entre les barres, en unités à l'écran. */
   get visibleUnits(): number { return (this.height - this.insets.top - Math.min(this.insets.bottom, this.height * 0.24)) * this.unitsPerPixel; }
 

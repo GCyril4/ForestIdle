@@ -1,5 +1,5 @@
-import { PRODUCERS, type Effect, type ProducerId, type Requirement, type StatKey } from '../config/balance';
-import { producerDef, zoneDef } from '../core/economy';
+import { PRODUCERS, type Effect, type ProducerId, type Requirement, type StatKey, type WorkshopDef } from '../config/balance';
+import { producerDef, workshopGain, zoneDef } from '../core/economy';
 import { formatDuration, formatNumber, formatPercent, formatTidy } from '../core/format';
 
 const times = (n: number) => `×${String(n).replace('.', ',')}`;
@@ -13,7 +13,7 @@ export function effectText(e: Effect): string {
     case 'tap': return `Bois par coup ${times(e.mult)}`;
     case 'tapShare': return `Chaque coup ajoute ${formatPercent(e.add)} du bois par seconde de l'équipe`;
     case 'crit': return `Coups parfaits : +${Math.round(e.add * 100)} points de chance`;
-    case 'producer': return `${producerDef(e.id).plural} ${times(e.mult)}`;
+    case 'producer': return producerDef(e.id).leveled ? `Vitesse de la ${producerDef(e.id).name.toLowerCase()} ${times(e.mult)}` : `${producerDef(e.id).plural} ${times(e.mult)}`;
     case 'production': return `Toute l'équipe ${percent(e.mult)}`;
     case 'yield': return `Planches par bois ${percent(e.mult)}`;
     case 'price': return e.mult >= 2 ? `Prix des planches ${times(e.mult)}` : `Prix des planches ${percent(e.mult)}`;
@@ -28,10 +28,20 @@ export function effectText(e: Effect): string {
 export function requirementText(r: Requirement): string {
   switch (r.type) {
     case 'axe': return 'Il faut une meilleure hache';
-    case 'producer': return `Il faut ${r.count} ${(r.count > 1 ? producerDef(r.id).plural : producerDef(r.id).name).toLowerCase()}`;
+    case 'producer': return producerDef(r.id).leveled ? `${producerDef(r.id).name} niveau ${r.count}` : `Il faut ${r.count} ${(r.count > 1 ? producerDef(r.id).plural : producerDef(r.id).name).toLowerCase()}`;
     case 'zone': return `Débloquez ${zoneDef(r.id).name.toLowerCase()}`;
     case 'nursery': return `Pépinière niveau ${r.level}`;
     case 'earned': return `Gagnez ${formatTidy(r.amount)} pièces`;
+  }
+}
+
+/** Ce que rapporte un atelier à un niveau donné. */
+export function workshopText(d: WorkshopDef, level: number): string {
+  const part = formatPercent(d.share * level);
+  switch (d.source) {
+    case 'sciage': return `Vend les restes du sciage : ${formatPercent(workshopGain(d, level))} du prix des planches`;
+    case 'planches': return `${part} des planches en ${d.product}, ${d.price} fois plus chères`;
+    case 'foret': return `Rapporte ${part} de la coupe, même chaîne arrêtée`;
   }
 }
 
@@ -43,6 +53,7 @@ export function goalValue(stat: StatKey, value: number): string {
 
 export function achievementText(stat: StatKey, target: number): string {
   const n = formatTidy(target);
+  if (stat.startsWith('producer:') && producerDef(stat.slice(9) as ProducerId).leveled) return `${producerDef(stat.slice(9) as ProducerId).name} niveau ${n}`;
   if (stat.startsWith('producer:')) return `${n} ${PRODUCERS.find((p) => p.id === (stat.slice(9) as ProducerId))!.plural.toLowerCase()}`;
   switch (stat) {
     case 'taps': return `${n} touches`;
@@ -58,7 +69,8 @@ export function achievementText(stat: StatKey, target: number): string {
     case 'axe': return `Hache niveau ${target + 1}`;
     case 'zones': return `${n} zones ouvertes`;
     case 'nursery': return `Pépinière niveau ${n}`;
-    case 'storage': return `${n} agrandissements de stock`;
+    case 'workshops': return `${n} atelier${target > 1 ? 's' : ''} ouvert${target > 1 ? 's' : ''}`;
+    case 'craft': return `${n} niveaux d'ateliers`;
     case 'upgrades': return `${n} améliorations`;
     case 'playSeconds': return `${formatDuration(target)} de jeu`;
     default: return n;

@@ -1,4 +1,4 @@
-import { ZONES, type ZoneId } from '../config/balance';
+import { ZONES, type WorkshopId, type ZoneId } from '../config/balance';
 import { seeded } from './geo';
 import { uv } from './palette';
 
@@ -63,6 +63,16 @@ export const LINE = {
   inFrom: MILL.x + 0.5, inTo: MILL.x + 2.5, machine: MILL.x + 3.12, outFrom: MILL.x + 3.74, outTo: MILL.x + 5.1,
   planks: MILL.x + 6.05,
 };
+/** Lignes de sciage, de la première à la seconde : elles partagent les deux tas. */
+export const LINE_Z = [LINE.z, LINE.z + 1.4] as const;
+/** Deuxième scierie, à droite de la première. */
+export const SECOND_MILL: Spot = { x: MILL.x + 4.7, z: MILL.z - 0.1 };
+
+/** Ateliers : près de la matière qu'ils utilisent, et visibles sans bouger la caméra. */
+export const SHOPS: Record<WorkshopId, Spot> = {
+  ecorce: at(-6.5, -5.5), granules: at(-2.0, -0.95), palettes: at(2.0, -0.35),
+  nichoirs: at(4.6, -0.35), sirop: at(7.1, -8.3), jouets: at(8.9, -6.6),
+};
 
 export const CAMP = {
   sawmill: MILL, logPile: { x: LINE.logs, z: LINE.z }, plankPile: { x: LINE.planks, z: LINE.z }, lodge: at(4.3, -9.4),
@@ -72,14 +82,14 @@ export const CAMP = {
 export const RIVER: Spot[] = [at(1.5, -40), at(-1.5, -29), at(-3.6, -20.5), at(-5.6, -13.4), at(-7.4, -7.6), at(-12, -3.4), at(-20, -1.2), at(-40, 0)];
 export const ROAD: Spot[] = [at(40, -2.6), at(24, -2.7), at(12, -2.9), at(6.5, -3.0), at(2.6, -3.4)];
 export const TRUCK_LOOP: Spot[] = [at(39, -3.3), at(24, -3.3), at(12, -3.5), at(6.6, -3.9), at(3.4, -4.4), at(1.9, -3.3), at(3.4, -2.3), at(6.6, -2.2), at(12, -2.2), at(24, -2.1), at(39, -2.1)];
-export const TRACK: Spot[] = [at(-3.9, -2.6), at(-6.0, -0.2), at(-7.6, 1.6), at(-9.2, 5.0), at(-11.4, 7.2), at(-15.0, 9.4)];
-export const TRACTOR_LOOP: Spot[] = [at(-3.7, -3.6), at(-5.2, -1.3), at(-7.1, 0.9), at(-8.7, 4.2), at(-10.6, 6.6), at(-14.0, 8.0), at(-15.2, 9.6), at(-13.0, 9.2), at(-10.2, 7.6), at(-8.0, 4.4), at(-6.4, 1.4), at(-4.6, -1.4)];
+export const TRACK: Spot[] = [at(-4.9, -2.6), at(-6.2, -0.4), at(-7.6, 1.6), at(-9.2, 5.0), at(-11.4, 7.2), at(-15.0, 9.4)];
+export const TRACTOR_LOOP: Spot[] = [at(-5.0, -2.4), at(-6.1, -1.2), at(-7.1, 0.9), at(-8.7, 4.2), at(-10.6, 6.6), at(-14.0, 8.0), at(-15.2, 9.6), at(-13.0, 9.2), at(-10.2, 7.6), at(-8.0, 4.4), at(-6.4, 1.4), at(-4.8, -1.2)];
 /** Sentiers entre le camp et chaque zone. */
 export const PATHS: Partial<Record<ZoneId, Spot[]>> = {
   sapiniere: TRACK,
   chenaie: [at(3.4, 0.0), at(4.9, 3.6), at(8.0, 7.0), at(11.8, 11.2)],
-  erabliere: [at(7.6, -3.0), at(8.8, -6.0), at(11.6, -10.6)],
-  sequoias: [at(-4.8, -4.4), at(-7.0, -5.6), at(-8.6, -6.7), at(-10.6, -9.6), at(-12.8, -12.4)],
+  erabliere: [at(9.2, -3.2), at(10.2, -6.8), at(11.6, -10.6)],
+  sequoias: [at(-5.6, -3.7), at(-7.6, -5.4), at(-8.6, -6.7), at(-10.6, -9.6), at(-12.8, -12.4)],
 };
 
 const lerpDistance = (p: Spot, line: readonly Spot[]): number => {

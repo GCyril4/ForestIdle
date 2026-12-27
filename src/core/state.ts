@@ -1,9 +1,9 @@
 import {
-  AXES, PERKS, PRODUCERS, SPECIES, ZONES,
-  type BonusId, type PerkId, type ProducerId, type StorageId, type ZoneId,
+  AXES, PERKS, PRODUCERS, SPECIES, WORKSHOPS, ZONES,
+  type BonusId, type PerkId, type ProducerId, type WorkshopId, type ZoneId,
 } from '../config/balance';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface TreeState {
   /** Coups restants avant la chute. */
@@ -34,8 +34,8 @@ export interface GameState {
   zones: ZoneId[];
   zone: ZoneId;
   nursery: number;
-  /** Niveau d'agrandissement de chaque stock. */
-  storage: Record<StorageId, number>;
+  /** Niveau de chaque atelier, 0 s'il n'est pas ouvert. */
+  workshops: Record<WorkshopId, number>;
   trees: Record<ZoneId, TreeState[]>;
   run: { coins: number; seconds: number };
   stats: Stats;
@@ -68,6 +68,10 @@ export function emptyProducers(): Record<ProducerId, number> {
   return Object.fromEntries(PRODUCERS.map((p) => [p.id, 0])) as Record<ProducerId, number>;
 }
 
+export function emptyWorkshops(): Record<WorkshopId, number> {
+  return Object.fromEntries(WORKSHOPS.map((w) => [w.id, 0])) as Record<WorkshopId, number>;
+}
+
 export function createState(now: number): GameState {
   return {
     version: SAVE_VERSION,
@@ -80,7 +84,7 @@ export function createState(now: number): GameState {
     zones: ['clairiere'],
     zone: 'clairiere',
     nursery: 0,
-    storage: { bois: 0, planches: 0 },
+    workshops: emptyWorkshops(),
     trees: freshTrees(),
     run: { coins: 0, seconds: 0 },
     stats: {

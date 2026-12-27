@@ -1,7 +1,7 @@
 import {
   ACHIEVEMENT_BONUS, AXES, BONUS, CHOP, CRAFT, MILESTONES, MILESTONE_MULTIPLIER, NURSERY, OFFLINE,
-  PERKS, PRESTIGE, PRODUCERS, SPECIES, STORAGE, STORAGES, UPGRADES, ZONES,
-  type PerkId, type ProducerDef, type ProducerId, type Requirement, type StatKey, type StorageDef, type StorageId, type UpgradeDef, type ZoneDef, type ZoneId,
+  PERKS, PRESTIGE, PRODUCERS, SAWMILL_STAGES, SPECIES, STORAGE, UPGRADES, WORKSHOP_MAX, WORKSHOPS, ZONES,
+  type PerkId, type ProducerDef, type ProducerId, type Requirement, type StatKey, type UpgradeDef, type WorkshopDef, type WorkshopId, type ZoneDef, type ZoneId,
 } from '../config/balance';
 import type { GameState } from './state';
 
@@ -13,6 +13,12 @@ export interface Rates {
   producers: Record<ProducerId, number>;
   wood: number; saw: number; sell: number;
   plankYield: number; plankPrice: number;
+  /** Pièces par planche vendue, objets des ateliers compris. */
+  salePrice: number;
+  /** Pièces tirées des restes de chaque bois scié. */
+  residue: number;
+  /** Pièces gagnées par seconde en dehors de la chaîne. */
+  passive: number;
   /** Place dans le parc à bois et dans le dépôt de planches. */
   woodCap: number; plankCap: number;
   regrowth: number;
@@ -27,11 +33,12 @@ const producerDefs = new Map(PRODUCERS.map((p) => [p.id, p]));
 const upgradeDefs = new Map(UPGRADES.map((u) => [u.id, u]));
 const zoneDefs = new Map(ZONES.map((z) => [z.id, z]));
 const perkDefs = new Map(PERKS.map((p) => [p.id, p]));
+const workshopDefs = new Map(WORKSHOPS.map((w) => [w.id, w]));
 
 export const producerDef = (id: ProducerId): ProducerDef => producerDefs.get(id)!;
 export const upgradeDef = (id: string): UpgradeDef | undefined => upgradeDefs.get(id);
 export const zoneDef = (id: ZoneId): ZoneDef => zoneDefs.get(id)!;
-export const storageDef = (id: StorageId): StorageDef => STORAGES.find((d) => d.id === id)!;
+export const workshopDef = (id: WorkshopId): WorkshopDef => workshopDefs.get(id)!;
 export const speciesOf = (id: ZoneId) => SPECIES[zoneDef(id).species];
 export const perkValue = (s: GameState, id: PerkId): number => s.perks[id] * perkDefs.get(id)!.value;
 
@@ -45,9 +52,11 @@ export function nextMilestone(count: number): number | null {
   return MILESTONES.find((m) => m > count) ?? null;
 }
 
-/** Multiplicateurs donnés par le niveau d'un stock. */
-export const storageRoom = (level: number): number => 1 + level * STORAGE.capacityPerLevel;
-export const storageSpeed = (level: number): number => 1 + level * STORAGE.speedPerLevel;
+/** Allure de la scierie : 0 sans scierie, puis 1 à 5. */
+export const sawmillStage = (level: number): number => SAWMILL_STAGES.filter((s) => level >= s.level).length;
+
+/** Ce qu'un atelier ajoute à la valeur d'une planche, en part de son prix. */
+export const workshopGain = (d: WorkshopDef, level: number): number => level * d.share * (d.source === 'planches' ? d.price - 1 : 1);
 
 export function seedMultiplier(s: GameState): number {
   return 1 + s.seedsTotal * PRESTIGE.bonusPerSeed;
@@ -78,7 +87,6 @@ export function computeRates(s: GameState): Rates {
     }
   }
 
-  for (const d of STORAGES) byProducer[d.feeds] = (byProducer[d.feeds] ?? 1) * storageSpeed(s.storage[d.id]);
   for (const id of s.zones) production *= zoneDef(id).production;
   production *= 1 + s.nursery * NURSERY.productionPerLevel;
   regrowth *= (1 + s.nursery * NURSERY.regrowthPerLevel) * (1 + perkValue(s, 'memoire'));
@@ -107,13 +115,18 @@ export function computeRates(s: GameState): Rates {
   const frenzy = s.boosts.frenzy > 0 ? BONUS.frenzyMultiplier : 1;
   const tap = (AXES[s.axe]!.power * tapMult * permanent + wood * tapShare) * frenzy;
 
-  // Place des stocks : suit la hache et les machines, sans gonfler le temps d'une montgolfière.
+  // Place des stocks : suit la hache et la scierie, sans gonfler le temps d'une montgolfière.
   const hits = tap * speciesOf(s.zones[s.zones.length - 1]!).wood * STORAGE.hits;
-  const woodCap = Math.floor((STORAGE.base + hits + (saw / boost) * STORAGE.seconds) * storageRoom(s.storage.bois));
-  const plankCap = Math.floor(((STORAGE.base + hits) * plankYield + (sell / boost) * STORAGE.seconds) * storageRoom(s.storage.planches));
+  const room = (STORAGE.base + hits + (saw / boost) * STORAGE.seconds) * (1 + s.producers.scierie * STORAGE.roomPerLevel);
+  const woodCap = Math.floor(room), plankCap = Math.floor(room * plankYield);
+
+  const gain = { sciage: 0, planches: 0, foret: 0 };
+  for (const d of WORKSHOPS) gain[d.source] += workshopGain(d, s.workshops[d.id]);
+  const woodValue = plankYield * plankPrice;
 
   return {
     tap, critChance: Math.min(0.5, crit), producers, wood, saw, sell, plankYield, plankPrice, woodCap, plankCap,
+    salePrice: plankPrice * (1 + gain.planches), residue: woodValue * gain.sciage, passive: wood * woodValue * gain.foret,
     regrowth: regrowth * (s.boosts.frenzy > 0 ? 4 : 1), tendSeconds: tend, bonusRate, bonusDuration, offline, global,
   };
 }
@@ -134,7 +147,8 @@ export function bulkAffordable(def: Priced, owned: number, coins: number): numbe
 }
 export const producerCost = (id: ProducerId, owned: number, amount: number): number => bulkCost(producerDef(id), owned, amount);
 export const maxAffordable = (id: ProducerId, owned: number, coins: number): number => bulkAffordable(producerDef(id), owned, coins);
-export const storageCost = (id: StorageId, level: number, amount = 1): number => bulkCost(storageDef(id), level, amount);
+/** Prix du niveau suivant d'un atelier, ou null s'il est au maximum. */
+export const workshopCost = (id: WorkshopId, level: number): number | null => (level >= WORKSHOP_MAX ? null : bulkCost(workshopDef(id), level, 1));
 
 export const nurseryCost = (level: number): number => Math.ceil(NURSERY.cost * NURSERY.growth ** level);
 
@@ -169,7 +183,8 @@ export function statValue(s: GameState, key: StatKey): number {
     case 'axe': return s.axe;
     case 'zones': return s.zones.length;
     case 'nursery': return s.nursery;
-    case 'storage': return s.storage.bois + s.storage.planches;
+    case 'workshops': return Object.values(s.workshops).filter((n) => n > 0).length;
+    case 'craft': return Object.values(s.workshops).reduce((a, b) => a + b, 0);
     case 'upgrades': return s.upgrades.length;
     case 'seedsTotal': return s.seedsTotal;
     default: return s.stats[key as keyof GameState['stats']];
@@ -186,12 +201,15 @@ export function isMet(s: GameState, r: Requirement): boolean {
   }
 }
 
+/** Pièces rapportées par un bois scié puis vendu, ateliers compris. */
+export const woodWorth = (r: Rates): number => r.plankYield * r.salePrice + r.residue;
+
 /** Revenu que rapporterait tout le bois produit s'il était scié et vendu. */
-export const potentialIncome = (r: Rates): number => r.wood * r.plankYield * r.plankPrice;
+export const potentialIncome = (r: Rates): number => r.wood * woodWorth(r) + r.passive;
 
 /** Revenu automatique une fois les stocks épuisés : le maillon le plus lent décide. */
 export function steadyIncome(r: Rates): number {
-  return Math.min(Math.min(r.wood, r.saw) * r.plankYield, r.sell) * r.plankPrice;
+  return Math.min(r.wood, r.saw, r.sell / r.plankYield) * woodWorth(r) + r.passive;
 }
 
 /** Revenu de référence des récompenses : l'automatique, avec un plancher tant que la chaîne est incomplète. */

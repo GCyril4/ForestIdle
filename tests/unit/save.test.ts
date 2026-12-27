@@ -11,7 +11,7 @@ function memory(): Storage & { data: Map<string, string> } {
 function played() {
   const g = new Game(createState(0), () => 0.5);
   g.state.coins = 5e6;
-  g.buyAxe(); g.buyProducer('apprenti', 12); g.buyUpgrade('pierre'); g.buyZone('sapiniere'); g.buyNursery(); g.buyStorage('bois', 2);
+  g.buyAxe(); g.buyProducer('apprenti', 12); g.buyUpgrade('pierre'); g.buyZone('sapiniere'); g.buyNursery(); g.buyProducer('scierie', 6); g.buyWorkshop('ecorce');
   for (let i = 0; i < 7; i++) g.hit('clairiere', 2);
   g.tick(3);
   return g.state;
@@ -44,13 +44,28 @@ describe('sauvegarde', () => {
     expect(s.coins).toBe(42);
     expect(s.settings.muted).toBe(true);
   });
-  it('migre une sauvegarde de version 2 sans rien perdre des stocks ni sauter d\'objectif', () => {
-    const { storage: _, ...v2 } = { ...createState(0), version: 2, wood: 9e6, planks: 4e6, goal: 6 };
-    const s = parseState(JSON.parse(JSON.stringify(v2)), 0);
-    expect(s).toMatchObject({ version: SAVE_VERSION, wood: 9e6, planks: 4e6, storage: { bois: 0, planches: 0 } });
-    expect(GOALS[s.goal]!.id).toBe('g7');
-    expect(parseState({ ...v2, goal: 3 }, 0).goal).toBe(3);
-    expect(parseState({ ...v2, goal: 25 }, 0).goal).toBe(GOALS.length);
+  /** Objectifs des versions passées, dans leur ordre. */
+  const V2 = 'g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 g17 g18 g19 g20 g21 g22 g23 g24 g25'.split(' ');
+  const V3 = [...V2.slice(0, 6), 'g6b', ...V2.slice(6)];
+  const old = (version: number, extra: object) => { const { workshops: _, ...rest } = createState(0); return JSON.parse(JSON.stringify({ ...rest, version, ...extra })); };
+  it('migre une sauvegarde de version 2 sans rien perdre des stocks', () => {
+    const s = parseState(old(2, { wood: 9e6, planks: 4e6, goal: 6 }), 0);
+    expect(s).toMatchObject({ version: SAVE_VERSION, wood: 9e6, planks: 4e6, workshops: createState(0).workshops });
+  });
+  it('garde l\'objectif en cours d\'une ancienne version', () => {
+    // « Construisez la scierie » a pris la place de l'objectif sur les stocks ; qui l'avait déjà passé voit la suite.
+    const moved: Record<string, string> = { g6b: 'g7', g7: 'g7b' };
+    for (const [version, list] of [[2, V2], [3, V3]] as const) list.forEach((id, goal) => {
+      expect(GOALS[parseState(old(version, { goal }), 0).goal]!.id, `v${version} ${id}`).toBe(moved[id] ?? id);
+    });
+    expect(parseState(old(2, { goal: V2.length }), 0).goal).toBe(GOALS.length);
+    expect(parseState(old(3, { goal: V3.length }), 0).goal).toBe(GOALS.length);
+  });
+  it('rembourse les stocks agrandis en version 3', () => {
+    // 90 + 225 pour deux niveaux du parc à bois, 110 pour un niveau du dépôt.
+    expect(parseState(old(3, { coins: 1000, storage: { bois: 2, planches: 1 } }), 0).coins).toBe(1000 + 90 + 225 + 110);
+    expect(parseState(old(3, { coins: 1000 }), 0).coins).toBe(1000);
+    expect(parseState(old(3, { coins: 1000, run: { coins: 5, seconds: 1 }, storage: { bois: 3, planches: 0 } }), 0).run.coins).toBe(5);
   });
   it('corrige les valeurs absurdes', () => {
     const s = parseState({ version: SAVE_VERSION, coins: -5, wood: 'x', axe: 99, producers: { apprenti: null }, zones: ['mars'], zone: 'mars', trees: 3 }, 0);

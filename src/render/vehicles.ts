@@ -73,7 +73,7 @@ export class Vehicles {
     if (dusty) this.dust = 0.22;
 
     // Camions : arrivent, chargent près des planches, repartent pleins.
-    const length = this.road.getLength(), stopAt = 0.5, speed = 4.2, pause = 3.4;
+    const length = this.road.getLength(), stopAt = 0.5, speed = 3, pause = 5;
     const cycle = length / speed + pause + 2.5;
     for (const r of this.trucks) {
       if (!r.body.visible) continue;
@@ -96,7 +96,7 @@ export class Vehicles {
     const loop = this.track.getLength();
     for (const r of this.tractors) {
       if (!r.body.visible) continue;
-      const u = ((this.time * 2.1) / loop + r.phase) % 1;
+      const u = ((this.time * 1.7) / loop + r.phase) % 1;
       this.place(r, this.track, u, dt);
       r.load!.visible = u > 0.52;
       r.size += (1 - r.size) * Math.min(1, dt * 5);
@@ -106,7 +106,7 @@ export class Vehicles {
     // Abatteuses : tournent autour de leur zone, s'arrêtent, saisissent un arbre.
     for (const r of this.harvesters) {
       if (!r.body.visible || !r.zone) continue;
-      const c = ZONE_CENTER[r.zone], stops = 5, move = 3.2, work = 4.2, period = move + work;
+      const c = ZONE_CENTER[r.zone], stops = 5, move = 3.8, work = 5, period = move + work;
       const T = this.time + r.phase * 20, step = Math.floor(T / period), f = T - step * period;
       const k = Math.min(1, f / move), smooth = k * k * (3 - 2 * k);
       // Va et vient sur l'arc extérieur de la zone, loin du village.
