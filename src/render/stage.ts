@@ -24,6 +24,8 @@ const SKY: readonly Sky[] = [
   { t: 0.95, sky: 0xeebfa6, sun: 0xffc9a0, power: 2.1, top: 0xf6dcd8, ground: 0xa58f88, fill: 1.6, night: 0.35 },
   { t: 1.0, sky: 0xcdeaf0, sun: 0xfff0d2, power: 3.0, top: 0xe4f4ff, ground: 0xb9a884, fill: 1.7, night: 0 },
 ];
+/** Un soir de neige tire sur le rose et le mauve ; le sol y renvoie du bleu. */
+const COLD = { sun: 0xf3c9d8, top: 0xdcd6f2, ground: 0xa4b0c4 };
 export const DAY_SECONDS = 260;
 
 /** Rendu, caméra isométrique, lumière et qualité adaptative. */
@@ -52,7 +54,7 @@ export class Stage {
   private sampled = 0;
   private samples = 0;
   private shake = 0;
-  /** Teinte ajoutée au ciel du jour, et sa part : le froid rend l'air plus clair. */
+  /** Teinte ajoutée au ciel et à la lumière, et sa part : le froid rend l'air plus clair, et la neige ne doit pas virer au brun le soir. */
   readonly air = { color: 0xffffff, part: 0 };
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -183,6 +185,10 @@ export class Stage {
     this.hemi.color.set(a.top).lerp(tmp.set(b.top), k);
     this.hemi.groundColor.set(a.ground).lerp(tmp.set(b.ground), k);
     this.hemi.intensity = mix(a.fill, b.fill);
+    const { part } = this.air, dusk = MathUtils.clamp(1 - Math.abs(this.day - 0.62) / 0.12, 0, 1);
+    this.sun.color.lerp(tmp.set(COLD.sun), part * dusk);
+    this.hemi.color.lerp(tmp.set(COLD.top), part * dusk);
+    this.hemi.groundColor.lerp(tmp.set(COLD.ground), part);
     shared.uNight.value = mix(a.night, b.night);
 
     // Le soleil tourne un peu, toujours depuis la gauche de l'écran.
