@@ -64,6 +64,8 @@ export function achievementText(stat: StatKey, target: number): string {
     case 'coinsAllTime': return `${n} pièces gagnées`;
     case 'woodAllTime': return `${n} bois coupés`;
     case 'planksAllTime': return `${n} planches sciées`;
+    case 'soldAllTime': return `${n} planches livrées`;
+    case 'operators': return `${n} opérateurs en poste`;
     case 'prestiges': return target > 1 ? `${n} nouvelles forêts` : 'Une nouvelle forêt';
     case 'seedsTotal': return `${n} graines d'or`;
     case 'axe': return `Hache niveau ${target + 1}`;

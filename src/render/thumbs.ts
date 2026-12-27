@@ -1,9 +1,9 @@
 import { Box3, type BufferGeometry, Color, DirectionalLight, HemisphereLight, MathUtils, Mesh, OrthographicCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderTarget, type WebGLRenderer } from 'three';
-import type { ProducerId, SpeciesId, ZoneId } from '../config/balance';
+import type { ProducerId, SpeciesId, StationId, ZoneId } from '../config/balance';
 import { zoneDef } from '../core/economy';
 import { Model } from './geo';
 import { shared, solid } from './material';
-import { armsModel, apprenticeBody, HIP, legModel, lumberjackBody, SHOULDER } from './models/people';
+import { armsModel, apprenticeBody, HIP, legModel, lumberjackBody, operatorBody, SHOULDER } from './models/people';
 import { axeModel, balloon, goldenMushroom, goldenSquirrel, millSails, seedModel, waterWheel } from './models/props';
 import { TREE_MODELS } from './models/trees';
 import { harvester, harvesterArm, logLoad, plankLoad, tractor, truck, wheelModel, type VehicleModel } from './models/vehicles';
@@ -36,6 +36,7 @@ const PRODUCER: Record<ProducerId, () => BufferGeometry> = {
 function build(key: string): BufferGeometry {
   const [kind, id] = key.split(':') as [string, string];
   if (kind === 'producer') return PRODUCER[id as ProducerId]();
+  if (kind === 'operator') return operatorBody(id as StationId);
   if (kind === 'axe') return axeModel(Number(id));
   if (kind === 'tree') return TREE_MODELS[zoneDef(id as ZoneId).species as SpeciesId]();
   if (kind === 'seed') return seedModel();
@@ -44,7 +45,7 @@ function build(key: string): BufferGeometry {
   if (key === 'prop:roue') return waterWheel();
   return geometry(key);
 }
-const ANGLE: Record<string, number> = { producer: 0.5, axe: 0.55, tree: 0.7, 'producer:tracteur': 0.95, 'producer:camion': 0.35, 'producer:abatteuse': 0.3, workshop: 0, mill: 0.1, 'prop:roue': 0.35 };
+const ANGLE: Record<string, number> = { producer: 0.5, operator: 0.5, axe: 0.55, tree: 0.7, 'producer:tracteur': 0.95, 'producer:camion': 0.35, 'producer:abatteuse': 0.3, workshop: 0, mill: 0.1, 'prop:roue': 0.35 };
 
 /**
  * Vignettes de la boutique : rendues à partir des vrais modèles du jeu,

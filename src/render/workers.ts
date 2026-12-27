@@ -2,8 +2,7 @@ import { DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Object3D, Quaternion, 
 import type { ZoneId } from '../config/balance';
 import type { GameState } from '../core/state';
 import type { Forest, TreeView } from './forest';
-import { uv } from './palette';
-import { CAMP, groundHeight, ZONE_CENTER, type Spot } from './layout';
+import { CAMP, groundHeight, STREETS, TRAIL, type Spot } from './layout';
 import { solid } from './material';
 import { apprenticeBody, armsModel, carriedLogModel, HIP, legModel, lumberjackBody, SHOULDER } from './models/people';
 import type { Particles } from './particles';
@@ -16,11 +15,41 @@ interface Worker {
   kind: 0 | 1; slot: number; zone: ZoneId; tree: TreeView | null;
   x: number; z: number; angle: number;
   mode: 'walk' | 'chop' | 'carry' | 'wait'; t: number; hits: number; step: number; size: number; speed: number;
+  /** Points à suivre jusqu'au but, et le but auquel ils mènent. */
+  route: Spot[]; goal: Spot | null;
 }
 
-/** Dans la clairière, on passe à gauche des ateliers, pas au travers. v : ligne qui sépare les arbres du camp. */
-const GATE = { u: -5.3, v: 0.9 };
-const vOf = (s: Spot) => (s.x + s.z) * Math.SQRT1_2;
+/** Le sentier, du parc à bois au fond de la clairière. Personne ne coupe à travers les ateliers. */
+const TRACK = [TRAIL.yard, TRAIL.corner, TRAIL.gate, TRAIL.deep];
+const LEGS = TRACK.slice(1).map((b, i) => Math.hypot(b.x - TRACK[i]!.x, b.z - TRACK[i]!.z));
+/** Avancement, le long du sentier, du point le plus proche. */
+function along(s: Spot): number {
+  let best = Infinity, at = 0, before = 0;
+  LEGS.forEach((length, i) => {
+    const a = TRACK[i]!, b = TRACK[i + 1]!, k = Math.max(0, Math.min(1, ((s.x - a.x) * (b.x - a.x) + (s.z - a.z) * (b.z - a.z)) / (length * length)));
+    const d = Math.hypot(s.x - a.x - (b.x - a.x) * k, s.z - a.z - (b.z - a.z) * k);
+    if (d < best) { best = d; at = before + length * k; }
+    before += length;
+  });
+  return at;
+}
+function pointAt(at: number): Spot {
+  let i = 0;
+  while (i < LEGS.length - 1 && at > LEGS[i]!) at -= LEGS[i++]!;
+  const a = TRACK[i]!, b = TRACK[i + 1]!, k = Math.min(1, at / LEGS[i]!);
+  return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
+}
+/** Trajet par le sentier. Aller et retour se croisent chacun de leur côté. */
+function routeTo(from: Spot, goal: Spot): Spot[] {
+  const a = along(from), b = along(goal), side = b > a ? 0.24 : -0.24;
+  if (Math.abs(a - b) < 1.2) return [goal];
+  const shift = (s: Spot): Spot => ({ x: s.x - side, z: s.z + side });
+  const out = [shift(pointAt(a))];
+  let corner = 0;
+  const corners = TRACK.map((s, i) => ({ s, at: (corner += i ? LEGS[i - 1]! : 0) })).filter((c) => c.at > Math.min(a, b) && c.at < Math.max(a, b));
+  for (const c of b > a ? corners : corners.reverse()) out.push(shift(c.s));
+  return [...out, shift(pointAt(b)), goal];
+}
 
 /** Nombre d'ouvriers visibles pour un effectif donné. */
 export const visibleWorkers = (n: number): number => (n <= 4 ? n : Math.min(MAX_EACH, 4 + Math.floor((n - 2) / 6)));
@@ -54,15 +83,15 @@ export class Workers {
       const mine = this.list.filter((w) => w.kind === kind);
       for (const w of mine.slice(want)) { if (w.tree) this.used.delete(w.tree); this.list.splice(this.list.indexOf(w), 1); }
       for (let i = mine.length; i < want; i++) {
-        // Ils arrivent devant la chaîne de sciage : personne ne traverse les tapis.
-        const spawn = { x: CAMP.logPile.x + 0.8, z: CAMP.logPile.z + 1.2 };
-        this.list.push({ kind, slot: i, zone: 'clairiere', tree: null, x: spawn.x + 1 + Math.random(), z: spawn.z + 1.5 + Math.random(), angle: 0, mode: 'wait', t: 0.4 + i * 0.1, hits: 0, step: Math.random() * 6, size: 0, speed: 0.9 + Math.random() * 0.25 });
+        // Ils sortent du coin des tentes, au bord du sentier.
+        const spawn = { x: TRAIL.gate.x - 1.4, z: TRAIL.gate.z + 0.6 };
+        this.list.push({ kind, slot: i, zone: 'clairiere', tree: null, x: spawn.x + Math.random() * 0.8, z: spawn.z + Math.random() * 0.4, angle: 0, mode: 'wait', t: 0.4 + i * 0.1, hits: 0, step: Math.random() * 6, size: 0, speed: 0.95 + Math.random() * 0.25, route: [], goal: null });
       }
       // Les apprentis restent surtout au camp, les bûcherons se répartissent dans les zones.
       this.list.filter((w) => w.kind === kind).forEach((w, i) => {
         w.slot = i;
         const zone = state.zones[(kind ? i : Math.max(0, i - 2)) % state.zones.length]!;
-        if (zone !== w.zone) { w.zone = zone; if (w.tree) this.used.delete(w.tree); w.tree = null; w.mode = 'wait'; w.t = 0.6 + i * 0.12; w.size = 0; const d = this.dropPoint(w); w.x = d.x; w.z = d.z; }
+        if (zone !== w.zone) { w.zone = zone; if (w.tree) this.used.delete(w.tree); w.tree = null; w.mode = 'wait'; w.t = 0.6 + i * 0.12; w.size = 0; w.goal = null; const d = this.dropPoint(w); w.x = d.x; w.z = d.z; }
       });
     });
   }
@@ -73,18 +102,19 @@ export class Workers {
     return options[Math.floor(Math.random() * options.length)]!;
   }
   private dropPoint(w: Worker): Spot {
-    if (w.zone === 'clairiere') return { x: CAMP.logPile.x + 1.7 + (w.slot % 3) * 0.5, z: CAMP.logPile.z + 2.7 + (w.slot % 2) * 0.4 };
-    const c = ZONE_CENTER[w.zone], d = Math.hypot(c.x, c.z);
-    return { x: c.x - (c.x / d) * (3.6 + (w.slot % 3) * 0.4), z: c.z - (c.z / d) * (3.6 + (w.slot % 2) * 0.5) };
+    if (w.zone === 'clairiere') return { x: CAMP.logPile.x + 0.1 + (w.slot % 4) * 0.36, z: CAMP.logPile.z + 1.62 + (w.slot % 2) * 0.3 };
+    // Dans les autres zones, le bois s'entasse au bout du chemin.
+    const end = STREETS[w.zone].points.at(-1)!;
+    return { x: end.x + ((w.slot % 3) - 1) * 0.5, z: end.z + ((w.slot % 2) - 0.5) * 0.7 };
   }
   private walk(w: Worker, goal: Spot, stop: number, dt: number): boolean {
-    let to = goal;
-    const up = vOf(goal) < GATE.v;
-    if (w.zone === 'clairiere' && vOf(w) < GATE.v !== up) { const [x, z] = uv(GATE.u + (w.slot % 4) * 0.2, GATE.v + (up ? -0.5 : 0.5)); to = { x, z }; }
+    if (!w.goal || w.goal.x !== goal.x || w.goal.z !== goal.z) { w.goal = goal; w.route = w.zone === 'clairiere' ? routeTo(w, goal) : [goal]; }
+    while (w.route.length > 1 && Math.hypot(w.route[0]!.x - w.x, w.route[0]!.z - w.z) < 0.22) w.route.shift();
+    const to = w.route[0]!, last = w.route.length === 1;
     const dx = to.x - w.x, dz = to.z - w.z, d = Math.hypot(dx, dz);
-    if (to === goal && d <= stop) return true;
+    if (last && d <= stop) { w.goal = null; return true; }
     if (d < 0.01) return false;
-    const v = Math.min(to === goal ? d - stop + 0.01 : d, dt * 1.75 * w.speed * (w.mode === 'carry' ? 0.82 : 1));
+    const v = Math.min(last ? d - stop + 0.01 : d, dt * 1.95 * w.speed * (w.mode === 'carry' ? 0.82 : 1));
     w.x += (dx / d) * v; w.z += (dz / d) * v;
     w.step += dt * 10 * w.speed;
     this.turn(w, Math.atan2(dx, dz), dt);

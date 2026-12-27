@@ -1,50 +1,67 @@
 import { BufferGeometry, Matrix4, Mesh, Object3D, Quaternion, Vector3, Euler } from 'three';
 import { UPGRADES, WORKSHOPS, type StorageId, type WorkshopId } from '../config/balance';
-import { sawmillStage } from '../core/economy';
+import { isMet, sawmillStage, workshopDef } from '../core/economy';
 import type { GameState } from '../core/state';
 import { Model } from './geo';
-import { CAMP, groundHeight, LINE, LINE_Z, SECOND_MILL, SHOPS, ZONE_CENTER, type Spot } from './layout';
+import { BRIDGE, CAMP, FEEDS, GATEWAY, groundHeight, LINE, LINE_Z, PLAZA, SECOND_MILL, SHOPS, SIGNS, TURN, type Spot, type StreetId } from './layout';
 import { solid } from './material';
 import { bridge, cabin, garage, lockedSign, nursery, sawBlade, sawmill, secondMill, tent } from './models/buildings';
-import { belt, BELT_Y, BENCH_Y, frameSaw, longSaw, rack, rackTier, rollers, sawBench, sawFrame, sawhorse, sawMachine, beltLog } from './models/line';
+import { belt, BELT_Y, BENCH_Y, frameSaw, longSaw, rack, rackTier, rollers, sawBench, sawFrame, sawMachine, beltLog } from './models/line';
 import { millSails, PROPS, waterWheel } from './models/props';
+import { gateway, plaza, plot, street, yard, type Surface } from './models/streets';
 import { workshop, workshopTier } from './models/workshops';
-import { C, uv } from './palette';
+import { C } from './palette';
 import type { Particles } from './particles';
 
-interface Place { u: number; v: number; ry?: number; s?: number; r?: number }
-const Q = Math.PI / 4;
+interface Place { x: number; z: number; ry?: number; s?: number; r?: number }
 
-/** Emplacement de l'objet de chaque amélioration (repère écran). r : place à dégager. */
+/**
+ * Emplacement de l'objet de chaque amélioration (x, z du monde). r : place à dégager.
+ * Rien ne se pose sur un chemin : le coin des bûcherons borde le sentier, les services des camions
+ * bordent la route, et les outils de la scierie entourent sa dalle.
+ */
 export const PROP_PLACES: Record<string, Place | Place[]> = {
-  pierre: { u: -0.7, v: 1.1 }, gants: { u: 1.4, v: -7.9, ry: Q }, cible: { u: -3.5, v: 0.1, ry: Q }, elan: { u: -2.5, v: 1.5 }, enclume: { u: 1.6, v: 2.0 },
-  totem: { u: 0.5, v: -12.3, r: 1.6 }, bottes: { u: 2.7, v: -7.5, ry: 0.4 }, ecole: { u: 7.0, v: -11.4, r: 2.2 }, chemises: { u: 2.0, v: -10.9, ry: Q }, tronconneuses: { u: -0.7, v: -11.0 },
-  lame: { u: 1.3, v: -6.8 }, roue: { u: -5.15, v: -10.9 }, vapeur: { u: -1.9, v: -12.7, r: 1.8 }, route: { u: 9.9, v: -4.75, ry: Q }, quai: { u: 1.2, v: -3.5 }, station: { u: 11.3, v: -5.1, r: 2, ry: 0 },
-  remorque: { u: -7.9, v: -3.6, r: 1.8 }, treuil: { u: -6.9, v: -1.7, ry: 2.5 }, radio: { u: -2.6, v: -14.6, r: 1.6 }, atelier: { u: 12.4, v: 0.4, r: 2.8 }, sechoir: { u: 2.7, v: -6.0 }, four: { u: 4.7, v: -6.7 },
-  enseigne: { u: 6.4, v: -0.9 }, comptoir: { u: 6.5, v: -5.5 }, label: { u: -0.7, v: -14.4, r: 1.4, ry: Q }, ebeniste: { u: 15.2, v: -5.6, r: 2.6 }, feu: { u: -0.3, v: -0.5 }, cantine: { u: 0.6, v: -9.4 },
-  ruches: { u: 8.9, v: 1.5, r: 1.6 }, eolienne: { u: 2.7, v: -17.6, r: 2.4 }, arrosoir: { u: 6.6, v: 4.1 }, compost: { u: 8.5, v: 4.2, r: 1.3 }, serre: { u: 10.4, v: 3.4, r: 2.2 },
-  noisetier: { u: -9.5, v: -3.3, r: 1.4 }, longuevue: { u: -2.0, v: -17.2, r: 2 }, gardien: { u: 3.0, v: -13.2 },
-  lanternes: [{ u: 0.3, v: 1.5 }, { u: 3.3, v: 0.9 }, { u: -4.0, v: -1.3 }, { u: 3.9, v: -7.9 }, { u: 8.0, v: -1.3 }, { u: 0.1, v: -7.4 }],
+  // Coin des bûcherons, au bord du sentier.
+  pierre: { x: 0.75, z: 4.75 }, cible: { x: 0.3, z: 7.6 }, elan: { x: 2.5, z: 4.8 }, enclume: { x: -2.3, z: 7.0 }, gants: { x: -4.9, z: 4.45 }, feu: { x: -4.2, z: 5.75 }, totem: { x: 6.6, z: 0.85, r: 1 },
+  // Ruelle des maisons.
+  ecole: { x: -11.5, z: -8.7, r: 1.9 }, cantine: { x: -8.2, z: -9.2, r: 1.4 }, chemises: { x: -5.5, z: -9.5 }, tronconneuses: { x: -3.2, z: -9.2 }, bottes: { x: -1.75, z: -9.7 },
+  // Autour de la scierie.
+  lame: { x: -4.2, z: -0.15 }, roue: { x: -12.05, z: -4.07 }, vapeur: { x: -10.5, z: -6.2, r: 1.4 }, treuil: { x: -9.6, z: 12.4, ry: 2.5 }, remorque: { x: -4.7, z: 10.5, r: 1.5 },
+  sechoir: { x: 7.0, z: -7.0, r: 1.3 }, four: { x: 5.9, z: -8.6, r: 1.1 }, quai: { x: 1.6, z: -2.85 },
+  // Le long de la rue et de la route.
+  comptoir: { x: 6.2, z: -2.35, r: 1.2 }, enseigne: { x: 5.2, z: 1.9 }, station: { x: 8.2, z: -8.85, r: 1.3 }, route: { x: 7.4, z: -13.0 }, gardien: { x: 5.7, z: 3.1 },
+  radio: { x: 9.6, z: -14.4, r: 1.2 }, eolienne: { x: 12.3, z: -14.9, r: 1.8 }, longuevue: { x: 15.4, z: -14.5, r: 1.6 }, atelier: { x: 14.6, z: -6.4, r: 2.2 }, ebeniste: { x: 18.0, z: -7.8, r: 2.1 },
+  // Jardin de la pépinière.
+  arrosoir: { x: 9.0, z: -1.5 }, serre: { x: 9.8, z: -6.2, r: 1.5 }, compost: { x: 12.0, z: -5.1, r: 0.9 }, label: { x: 12.7, z: -3.6, r: 1.1 }, ruches: { x: 12.4, z: -2.0, r: 1.1 }, noisetier: { x: 11.0, z: 1.1, r: 1.1 },
+  lanternes: [{ x: 5.25, z: -6.2 }, { x: 1.35, z: 2.5 }, { x: -6.15, z: 2.6 }, { x: 0.05, z: 4.35 }, { x: -0.85, z: -12.1 }, { x: -6.45, z: -12.1 }],
 };
 
 interface House { key: string; geo: string; place: Place; when: (s: GameState) => boolean }
+/** Les façades regardent vers +z : les maisons s'alignent au nord de la ruelle, porte sur le chemin. */
 const HOUSES: readonly House[] = [
-  { key: 'tente1', geo: 'tentY', place: { u: 8.3, v: -0.5, r: 1.6 }, when: (s) => s.producers.apprenti >= 1 },
-  { key: 'tente2', geo: 'tentB', place: { u: -8.8, v: -1.5, r: 1.6, ry: 0.5 }, when: (s) => s.producers.apprenti >= 5 },
-  { key: 'case1', geo: 'cabinY', place: { u: 5.0, v: -12.6, r: 2.2 }, when: (s) => s.producers.apprenti >= 15 },
-  { key: 'case2', geo: 'cabinG', place: { u: 6.1, v: -16.2, r: 2.2 }, when: (s) => s.producers.apprenti >= 30 },
-  { key: 'case3', geo: 'cabinY', place: { u: -0.4, v: -20.2, r: 2.2 }, when: (s) => s.producers.apprenti >= 60 },
-  { key: 'refuge', geo: 'lodge', place: { u: 4.4, v: -9.6, r: 2.4 }, when: (s) => s.producers.bucheron >= 1 },
-  { key: 'case4', geo: 'cabinR', place: { u: 1.6, v: -14.7, r: 2.2 }, when: (s) => s.producers.bucheron >= 10 },
-  { key: 'case5', geo: 'cabinB', place: { u: 5.4, v: -19.6, r: 2.2 }, when: (s) => s.producers.bucheron >= 30 },
-  { key: 'case6', geo: 'cabinR', place: { u: 2.4, v: -21.8, r: 2.2 }, when: (s) => s.producers.bucheron >= 60 },
-  { key: 'garage', geo: 'garage', place: { u: -10.6, v: 0.9, r: 2.6 }, when: (s) => s.producers.tracteur >= 1 },
-  { key: 'garage2', geo: 'garage', place: { u: 14.6, v: -0.4, r: 2.6 }, when: (s) => s.producers.camion >= 12 },
+  { key: 'tente1', geo: 'tentY', place: { x: -2.25, z: 5.25, r: 1.3 }, when: (s) => s.producers.apprenti >= 1 },
+  { key: 'tente2', geo: 'tentB', place: { x: -6.3, z: 5.35, r: 1.3 }, when: (s) => s.producers.apprenti >= 5 },
+  { key: 'refuge', geo: 'lodge', place: { x: 0.8, z: -13.5, r: 2 }, when: (s) => s.producers.bucheron >= 1 },
+  { key: 'case1', geo: 'cabinY', place: { x: -2.4, z: -13.3, r: 1.8 }, when: (s) => s.producers.apprenti >= 15 },
+  { key: 'case4', geo: 'cabinR', place: { x: -5.2, z: -13.3, r: 1.8 }, when: (s) => s.producers.bucheron >= 10 },
+  { key: 'case2', geo: 'cabinG', place: { x: -8.0, z: -13.3, r: 1.8 }, when: (s) => s.producers.apprenti >= 30 },
+  { key: 'case5', geo: 'cabinB', place: { x: -10.8, z: -13.3, r: 1.8 }, when: (s) => s.producers.bucheron >= 30 },
+  { key: 'case3', geo: 'cabinY', place: { x: -13.6, z: -13.3, r: 1.8 }, when: (s) => s.producers.apprenti >= 60 },
+  { key: 'case6', geo: 'cabinR', place: { x: 6.7, z: -15.4, r: 1.9 }, when: (s) => s.producers.bucheron >= 60 },
+  { key: 'garage', geo: 'garage', place: { x: -5.3, z: 8.2, r: 1.9 }, when: (s) => s.producers.tracteur >= 1 },
+  { key: 'garage2', geo: 'garage', place: { x: 11.2, z: -8.35, r: 1.9 }, when: (s) => s.producers.camion >= 12 },
 ];
+/** Chemins visibles : ceux du camp dès le départ, la ruelle avec sa première maison, les autres avec leur zone. */
+export function streetsOf(s: GameState): StreetId[] {
+  const out: StreetId[] = ['sentier', 'sousbois', 'rue'];
+  if (s.producers.bucheron >= 1 || s.producers.apprenti >= 15) out.push('ruelle');
+  for (const z of s.zones) if (z !== 'clairiere') out.push(z);
+  return out;
+}
 
 const GEO: Record<string, () => BufferGeometry> = {
   tentY: () => tent(C.roofYellow), tentB: () => tent(C.roofBlue), cabinY: () => cabin(C.roofYellow, 2, 1.6, 4), cabinG: () => cabin(C.roofGreen, 2, 1.6, 4),
-  cabinR: () => cabin(C.roofRed, 2, 1.7, 5), sawhorse, sawBench, secondMill,
+  cabinR: () => cabin(C.roofRed, 2, 1.7, 5), sawBench, secondMill, gateway,
   beltIn: () => belt(LINE.inTo - LINE.inFrom), beltOut: () => belt(LINE.outTo - LINE.outFrom), rollIn: () => rollers(LINE.inTo - LINE.inFrom), rollOut: () => rollers(LINE.outTo - LINE.outFrom),
   cabinB: () => cabin(C.roofBlue, 2.1, 1.7, 5), lodge: () => cabin(C.roofRed, 2.6, 2, 6), garage, bridge, sign: lockedSign,
 };
@@ -60,6 +77,11 @@ export function geometry(key: string): BufferGeometry {
   else if (kind === 'mill') g = millPortrait(Number(arg));
   else if (kind === 'workshop') g = workshop(arg as WorkshopId, Number(tier ?? 1));
   else if (kind === 'rack') g = rack(arg as StorageId, Number(tier));
+  else if (kind === 'chemin') g = street(arg as StreetId, tier as Surface);
+  else if (kind === 'rond') g = plaza(Number(arg), tier as Surface);
+  else if (kind === 'dalle') g = yard(Number(arg));
+  else if (kind === 'terrain') g = plot(arg === 'libre');
+  else if (kind === 'feed') g = belt(Number(arg));
   else g = GEO[kind]!();
   cache.set(key, g);
   return g;
@@ -87,21 +109,31 @@ function millPortrait(stage: number): BufferGeometry {
 }
 
 const placesOf = (p: Place | Place[]): Place[] => (Array.isArray(p) ? p : [p]);
-const spot = (p: Place): Spot => { const [x, z] = uv(p.u, p.v); return { x, z }; };
 
 /** Zones à garder sans arbres ni herbes. */
 export const BLOCKERS: (Spot & { r: number })[] = [
-  ...Object.values(PROP_PLACES).flatMap(placesOf).map((p) => ({ ...spot(p), r: (p.r ?? 0.8) + 0.5 })),
-  ...HOUSES.map((h) => ({ ...spot(h.place), r: (h.place.r ?? 1.5) + 0.3 })),
-  { ...CAMP.sawmill, r: 3.6 }, { ...SECOND_MILL, r: 2 }, { ...CAMP.logPile, r: 2 }, { ...CAMP.plankPile, r: 1.8 }, { x: LINE.machine, z: LINE.z + 0.7, r: 2.4 }, { x: LINE.inFrom + 1, z: LINE.z + 0.7, r: 2.2 }, { ...CAMP.nursery, r: 2.4 },
+  ...Object.values(PROP_PLACES).flatMap(placesOf).map((p) => ({ x: p.x, z: p.z, r: (p.r ?? 0.8) + 0.5 })),
+  ...HOUSES.map((h) => ({ x: h.place.x, z: h.place.z, r: (h.place.r ?? 1.5) + 0.3 })),
+  { ...CAMP.sawmill, r: 3.6 }, { ...SECOND_MILL, r: 2 }, { ...CAMP.logPile, r: 2 }, { ...CAMP.plankPile, r: 1.8 }, { x: LINE.machine, z: LINE.z + 0.7, r: 2.4 }, { x: LINE.inFrom + 1, z: LINE.z + 0.7, r: 2.2 }, { ...CAMP.nursery, r: 2.2 }, { ...GATEWAY, r: 3 }, ...Object.values(SIGNS).map((s) => ({ ...s, r: 0.9 })),
   ...Object.values(SHOPS).map((s) => ({ ...s, r: 1.7 })),
 ];
 
-interface Item { key: string; geo: string; x: number; y: number; z: number; ry: number; s: number }
+/** `still` : sol et tapis, posés sans rebond. */
+interface Item { key: string; geo: string; x: number; y: number; z: number; ry: number; s: number; still?: boolean }
 interface Pop { item: Item; mesh: Mesh; t: number; delay: number }
 
 const e = new Euler(), q = new Quaternion(), pos = new Vector3(), scl = new Vector3();
 const matrixOf = (i: Item, k = 1): Matrix4 => new Matrix4().compose(pos.set(i.x, i.y, i.z), q.setFromEuler(e.set(0, i.ry, 0)), scl.set(i.s * k, i.s * k, i.s * k));
+
+/** Petits tapis à montrer : leur départ recule quand une seconde ligne de sciage prend la place. */
+export function feedsOf(s: GameState): { shop: WorkshopId; from: Spot; length: number }[] {
+  const twin = sawmillStage(s.producers.scierie) >= 5;
+  // Le tapis des jouets prolonge celui des nichoirs, même si celui-ci n'est pas encore ouvert.
+  return FEEDS.filter((f) => s.workshops[f.shop] > 0 || (f.shop === 'nichoirs' && s.workshops.jouets > 0)).map((f) => {
+    const back = f.to.z < f.from.z, z = twin && f.twin !== undefined ? f.twin : f.from.z;
+    return { shop: f.shop, from: { x: f.from.x, z: back ? f.to.z : z }, length: Math.round(Math.abs(f.to.z - z) * 100) / 100 };
+  });
+}
 
 /** Bâtiments et décor. Les objets immobiles sont fusionnés en un seul maillage. */
 export class Village {
@@ -121,42 +153,49 @@ export class Village {
     const mesh = (g: BufferGeometry) => { const o = new Mesh(g, solid); o.castShadow = o.receiveShadow = true; o.visible = false; this.root.add(o); return o; };
     this.wheel = mesh(waterWheel());
     this.sails = mesh(millSails());
-    const w = uv(-5.3, -10.96);
-    this.wheel.position.set(w[0], 0.35, w[1]);
-    const mill = uv(PROP_AT('eolienne').u, PROP_AT('eolienne').v);
-    this.sails.position.set(mill[0], groundHeight(mill[0], mill[1]) + 2.5, mill[1] + 1.0);
+    const w = PROP_AT('roue'), mill = PROP_AT('eolienne');
+    this.wheel.position.set(w.x - 0.17, 0.35, w.z + 0.07);
+    this.sails.position.set(mill.x, groundHeight(mill.x, mill.z) + 2.5, mill.z + 1.0);
     this.root.add(this.batch);
   }
 
   private wanted(s: GameState): Item[] {
     const out: Item[] = [];
     const add = (key: string, geo: string, x: number, z: number, ry = 0, scale = 1, y = groundHeight(x, z)) => out.push({ key, geo, x, y, z, ry, s: scale });
-    const [bx, bz] = uv(-8.4, -6.4);
-    if (s.zones.includes('sequoias')) add('pont', 'bridge', bx, bz, 0.12, 1, 0);
-    const stage = sawmillStage(s.producers.scierie);
+    const still = (key: string, geo: string, x = 0, z = 0, y = 0, ry = 0) => out.push({ key, geo, x, y, z, ry, s: 1, still: true });
+    const stage = sawmillStage(s.producers.scierie), road: Surface = s.upgrades.includes('route') ? 'pave' : 'terre';
+    for (const id of streetsOf(s)) still(`chemin-${id}`, `chemin:${id}:${id === 'rue' ? road : 'terre'}`);
+    still('placette', `rond:${PLAZA.r}:${road}`, PLAZA.x, PLAZA.z);
+    if (s.zones.includes('sapiniere')) still('demi-tour', `rond:${TURN.r}:terre`, TURN.x, TURN.z);
+    still('dalle', `dalle:${stage >= 3 ? 3 : 1}`);
+    add('pont-couvert', 'gateway', GATEWAY.x, GATEWAY.z, 0, 1, 0);
+    if (s.zones.includes('sequoias')) add('pont', 'bridge', BRIDGE.x, BRIDGE.z, 0, 1, 0);
     for (const id of ['bois', 'planches'] as const) { const at = id === 'bois' ? CAMP.logPile : CAMP.plankPile; add(`stock-${id}`, `rack:${id}:${rackTier(stage)}`, at.x, at.z); }
-    if (stage > 0) add('scierie', `sawmill:${Math.min(4, stage)}`, CAMP.sawmill.x, CAMP.sawmill.z);
-    if (stage < 2) add('machine', stage ? 'sawBench' : 'sawhorse', LINE.machine, LINE.z);
+    add('scierie', `sawmill:${Math.min(4, stage)}`, CAMP.sawmill.x, CAMP.sawmill.z);
+    if (stage < 2) add('machine', 'sawBench', LINE.machine, LINE.z);
     else LINE_Z.slice(0, stage >= 5 ? 2 : 1).forEach((z, i) => {
       add(`tapis-entree${i || ''}`, stage > 2 ? 'beltIn' : 'rollIn', LINE.inFrom, z);
       add(`machine${i || ''}`, `machine:${Math.min(4, stage)}`, LINE.machine, z);
       add(`tapis-sortie${i || ''}`, stage > 2 ? 'beltOut' : 'rollOut', LINE.outFrom, z);
     });
     if (stage >= 5) add('scierie2', 'secondMill', SECOND_MILL.x, SECOND_MILL.z);
-    for (const w of WORKSHOPS) if (s.workshops[w.id] > 0) add(w.id, `workshop:${w.id}:${workshopTier(s.workshops[w.id])}`, SHOPS[w.id].x, SHOPS[w.id].z);
+    for (const w of WORKSHOPS) {
+      const { x, z } = SHOPS[w.id], open = s.workshops[w.id] > 0;
+      // Un atelier qu'on peut ouvrir se voit : son terrain est piqueté et attend.
+      if (!open) { if (isMet(s, workshopDef(w.id).requires)) add(`terrain-${w.id}`, 'terrain:libre', x, z); continue; }
+      still(`dalle-${w.id}`, 'terrain:pave', x, z);
+      add(w.id, `workshop:${w.id}:${workshopTier(s.workshops[w.id])}`, x, z, 0, 1, 0.03);
+    }
+    for (const f of feedsOf(s)) still(`tapis-${f.shop}`, `feed:${f.length}`, f.from.x, f.from.z, 0, -Math.PI / 2);
     if (s.nursery > 0) add('pepiniere', `nursery:${Math.min(16, s.nursery)}`, CAMP.nursery.x, CAMP.nursery.z);
-    for (const h of HOUSES) if (h.when(s)) { const p = spot(h.place); add(h.key, h.geo, p.x, p.z, h.place.ry ?? 0, h.place.s ?? 1); }
+    for (const h of HOUSES) if (h.when(s)) add(h.key, h.geo, h.place.x, h.place.z, h.place.ry ?? 0, h.place.s ?? 1);
     for (const u of UPGRADES) {
       if (!s.upgrades.includes(u.id)) continue;
-      placesOf(PROP_PLACES[u.id]!).forEach((pl, i) => { const p = spot(pl); add(`${u.id}${i}`, `prop:${u.id}`, p.x, p.z, pl.ry ?? 0, pl.s ?? 1); });
+      placesOf(PROP_PLACES[u.id]!).forEach((p, i) => add(`${u.id}${i}`, `prop:${u.id}`, p.x, p.z, p.ry ?? 0, p.s ?? 1));
     }
     // Panneau devant la prochaine zone.
     const next = (['sapiniere', 'chenaie', 'erabliere', 'sequoias'] as const).find((z) => !s.zones.includes(z));
-    if (next) {
-      const c = ZONE_CENTER[next], d = Math.hypot(c.x, c.z);
-      const k = next === 'erabliere' || next === 'sequoias' ? 9.4 : 9.7;
-      add(`panneau-${next}`, 'sign', (c.x / d) * k, (c.z / d) * k, Q);
-    }
+    if (next) add(`panneau-${next}`, 'sign', SIGNS[next].x, SIGNS[next].z, Math.PI / 4);
     return out;
   }
 
@@ -172,7 +211,7 @@ export class Village {
       if (old && old.geo === item.geo) continue;
       this.items.set(item.key, item);
       this.dirty = true;
-      if (animate) this.pop(item, old ? 0.72 : 0, n++ * 0.05);
+      if (animate && !item.still) this.pop(item, old ? 0.72 : 0, n++ * 0.05);
     }
     this.wheel.visible = state.upgrades.includes('roue');
     this.sails.visible = state.upgrades.includes('eolienne');

@@ -59,17 +59,27 @@ describe('production', () => {
   });
   it('le maillon le plus lent fixe le revenu', () => {
     const s = createState(0);
-    s.producers.apprenti = 9;
+    s.producers.apprenti = 24;
     let r = computeRates(s);
     expect(steadyIncome(r)).toBe(0);
     expect(bottleneck(r)).toBe('planches');
+    s.operators.scierie = true;
     s.producers.scierie = 5;
     r = computeRates(s);
     expect(bottleneck(r)).toBe('vente');
+    s.operators.camion = true;
     s.producers.camion = 5;
     r = computeRates(s);
     expect(bottleneck(r)).toBe('bois');
     expect(steadyIncome(r)).toBeCloseTo(r.wood * r.plankYield * r.plankPrice);
+  });
+  it('un poste sans opérateur a une capacité, mais ne tourne pas seul', () => {
+    const s = createState(0), alone = computeRates(s);
+    expect(alone).toMatchObject({ saw: 0, sell: 0 });
+    expect(alone.sawPower).toBeGreaterThan(0);
+    expect(alone.sellPower).toBeGreaterThan(0);
+    s.operators = { scierie: true, camion: true };
+    expect(computeRates(s)).toMatchObject({ saw: alone.sawPower, sell: alone.sellPower });
   });
   it('les graines et les succès augmentent la production', () => {
     const s = createState(0);

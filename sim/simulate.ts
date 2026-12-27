@@ -12,7 +12,7 @@ for (const profile of PROFILES) {
   const r = play(profile, 80 * 60);
   const s = r.game.state;
   console.log(`\n=== Profil ${profile.name} (${profile.tapsPerSecond} touches/s, ${profile.activeLate * 100} % du temps) ===`);
-  console.log(`premier achat ${time(r.firstPurchase)}, premier ouvrier ${time(r.firstAutomation)}, prestige possible ${time(r.firstPrestige)}`);
+  console.log(`premier achat ${time(r.firstPurchase)}, premier ouvrier ${time(r.firstAutomation)}, chaîne automatique ${time(r.fullAutomation)}, prestige possible ${time(r.firstPrestige)}`);
   console.log(`plus longue attente entre deux achats : ${time(r.longestWait.seconds)} (à ${time(r.longestWait.at)})`);
   console.log(`parc à bois plein ${Math.round((r.fullSeconds / (80 * 60)) * 100)} % du temps, scierie niveau ${s.producers.scierie}, ateliers ${Object.values(s.workshops).join(' ')}`);
   console.log(`à 80 min : ${formatNumber(s.run.coins)} pièces gagnées, ${s.upgrades.length} améliorations, ${s.zones.length} zones, hache ${s.axe}`);
@@ -20,6 +20,7 @@ for (const profile of PROFILES) {
   if (profile.name === 'normal') {
     console.log(check('premier achat en moins de 30 s', (r.firstPurchase ?? 1e9) < PACING.firstPurchase));
     console.log(check('première automatisation en moins de 3 min', (r.firstAutomation ?? 1e9) < PACING.firstAutomation));
+    console.log(check('chaîne automatique en moins de 5 min', (r.fullAutomation ?? 1e9) < PACING.fullAutomation));
     const p = r.firstPrestige ?? 1e9;
     console.log(check('premier prestige entre 45 et 60 min', p >= PACING.firstPrestige[0] && p <= PACING.firstPrestige[1]));
   }

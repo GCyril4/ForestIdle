@@ -42,3 +42,10 @@ export function formatPercent(ratio: number): string {
   const v = Math.round(ratio * 1000) / 10;
   return `${String(v).replace('.', ',')}\u00a0%`;
 }
+
+/** Taux de conversion : « 1,75 », « 19,8 », sans zéros inutiles. */
+export function formatRatio(value: number): string {
+  if (value >= 100) return formatNumber(value);
+  const cut = (Math.floor(value * (value < 10 ? 100 : 10) + 1e-6) / (value < 10 ? 100 : 10));
+  return String(cut).replace('.', ',');
+}

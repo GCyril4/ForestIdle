@@ -1,5 +1,5 @@
 import { DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three';
-import type { StorageId } from '../config/balance';
+import { CRAFT, type StorageId } from '../config/balance';
 import { CAMP, LINE, LINE_Z } from './layout';
 import { solid } from './material';
 import { sawBlade } from './models/buildings';
@@ -55,9 +55,10 @@ export class Line {
   private tracks: Track[] = LINE_Z.map((z) => ({ z, entering: [], leaving: [], sinceLog: GAP }));
   private hops: Hop[] = [];
   private stage = 0;
+  private crew = false;
   private speed = 0; private travel = 0; private burst = 0; private turn = 0; private puff = 0;
   /** Bûche sur le banc : état, avancement de 0 à 1 et phase du va-et-vient. */
-  private bench = { state: 'vide' as 'vide' | 'arrive' | 'scie', cut: 0, stroke: 0, effort: 0, dust: 0 };
+  private bench = { state: 'vide' as 'vide' | 'arrive' | 'scie', cut: 0, stroke: 0, effort: 0, dust: 0, quick: false };
 
   constructor(private particles: Particles) {
     const make = (g: BufferGeometry, n: number) => {
@@ -82,8 +83,9 @@ export class Line {
     this.sawyers = [single(sawyer(0)), single(sawyer(1))];
   }
 
-  /** stage : allure de la scierie, de 0 (aucune) à 5. */
-  sync(stage: number): void {
+  /** stage : allure de la scierie, de 1 à 5. crew : elle a son opérateur. */
+  sync(stage: number, crew: boolean): void {
+    this.crew = crew;
     if (stage !== this.stage) {
       // Nouvelle allure : la ligne repart vide, les objets en vol finissent leur trajet.
       for (const t of this.tracks) { t.entering = []; t.leaving = []; t.sinceLog = GAP; }
@@ -100,7 +102,6 @@ export class Line {
     }
     this.frameMesh.visible = stage === 2;
     this.longSaw.visible = stage === 1;
-    for (const o of this.sawyers) o.visible = stage === 1;
   }
 
   /** Hauteur du tas affiché. */
@@ -114,14 +115,12 @@ export class Line {
     for (const side of this.sides()) this.hop(false, new Vector3(x, y, z + side), new Vector3(CAMP.plankPile.x, this.top('planches'), CAMP.plankPile.z + side), STACK_TIME, high, () => { this.piles.planches.pop = 1; });
   }
 
-  /** Le joueur scie à la main : une bûche rejoint la scie, ses planches rejoignent le tas. */
-  saw(): void {
-    this.burst = 1.6;
-    const x = LINE.machine, y = this.stage < 2 ? BENCH_Y : BELT_Y + 0.75;
-    this.hop(true, new Vector3(CAMP.logPile.x, this.top('bois'), LINE.z), new Vector3(x, y, LINE.z), 0.6, 0.8, () => {
-      this.particles.chips(x, BELT_Y, LINE.z + 0.2, 8, true);
-      this.stack(x + 0.3, y, LINE.z, 0.6);
-    });
+  /** Le joueur lance un passage à la scie : elle tourne le temps qu'il dure. */
+  start(): void {
+    this.burst = CRAFT.sawSeconds + 0.2;
+    if (this.stage !== 1) return;
+    this.bench.state = 'vide';
+    this.bench.quick = true;
   }
   /** Le joueur vend : des planches quittent le tas vers la route. */
   sell(): void {
@@ -152,19 +151,19 @@ export class Line {
 
   /** Première allure : deux scieurs, une bûche à la fois. */
   private runBench(dt: number, now: LineStatus): void {
-    const b = this.bench, working = now.sawing || this.burst > 0;
-    if (b.state === 'vide' && working && !now.blocked) {
+    const b = this.bench, working = this.crew ? now.sawing : b.quick;
+    if (b.state === 'vide' && working && (!now.blocked || b.quick)) {
       b.state = 'arrive';
-      this.hop(true, new Vector3(CAMP.logPile.x + 0.2, this.top('bois'), LINE.z), new Vector3(LINE.machine, BENCH_Y, LINE.z), LOAD_TIME * 1.3, 0.7, () => { if (b.state === 'arrive') { b.state = 'scie'; b.cut = 0; } });
+      this.hop(true, new Vector3(CAMP.logPile.x + 0.2, this.top('bois'), LINE.z), new Vector3(LINE.machine, BENCH_Y, LINE.z), b.quick ? 0.5 : LOAD_TIME * 1.3, 0.7, () => { if (b.state === 'arrive') { b.state = 'scie'; b.cut = 0; } });
     }
-    const pull = b.state === 'scie' && !now.blocked ? 1 : 0;
+    const pull = b.state === 'scie' && (!now.blocked || b.quick) ? 1 : 0;
     b.effort += (pull - b.effort) * Math.min(1, dt * 2.5);
-    b.stroke += dt * b.effort * STROKES * Math.PI * 2;
+    b.stroke += dt * b.effort * STROKES * (b.quick ? 1.8 : 1) * Math.PI * 2;
     if (b.state !== 'scie') return;
-    b.cut += (dt * b.effort) / BENCH_SECONDS;
+    b.cut += (dt * b.effort) / (b.quick ? CRAFT.sawSeconds - 0.9 : BENCH_SECONDS);
     b.dust -= dt * b.effort;
     if (b.dust <= 0) { b.dust = 1 / STROKES; this.particles.chips(LINE.machine, BENCH_Y - 0.15, LINE.z + 0.1, 2); }
-    if (b.cut >= 1) { b.state = 'vide'; this.stack(LINE.machine, BENCH_Y, LINE.z, 0.6); }
+    if (b.cut >= 1) { b.state = 'vide'; b.quick = false; this.stack(LINE.machine, BENCH_Y, LINE.z, 0.6); }
   }
 
   /** Allures suivantes : les rondins glissent jusqu'à la lame, les planches jusqu'à leur tas. */
@@ -221,7 +220,7 @@ export class Line {
       const y = h.from.y + (h.to.y - h.from.y) * k + Math.sin(k * Math.PI) * h.high, tilt = Math.cos(k * Math.PI) * 0.22 * Math.sin(k * Math.PI);
       if (h.log) log(x, y, z, tilt); else plank(x, y, z, tilt);
     }
-    if (this.stage === 1) this.drawBench(log);
+    if (this.stage === 1) this.drawBench(log); else for (const o of this.sawyers) o.visible = false;
     this.finish(this.logs, logs); this.finish(this.planks, planks);
 
     let n = 0, blades = 0;
@@ -240,6 +239,7 @@ export class Line {
     // La lame repose sur la bûche et descend à mesure qu'elle coupe.
     this.longSaw.position.set(LINE.machine, BENCH_Y + (b.state === 'scie' ? LOG_R * (1 - b.cut * 1.7) : LOG_R), LINE.z + swing);
     this.sawyers.forEach((o, i) => {
+      o.visible = this.crew || this.burst > 0;
       const side = i ? 1 : -1;
       o.position.set(LINE.machine, 0, LINE.z + side * 1.16 + swing * 0.55);
       o.rotation.set(swing * 0.55, i ? Math.PI : 0, 0, 'XYZ');

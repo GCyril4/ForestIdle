@@ -1,9 +1,9 @@
 import {
-  AXES, PERKS, PRODUCERS, SPECIES, WORKSHOPS, ZONES,
-  type BonusId, type PerkId, type ProducerId, type WorkshopId, type ZoneId,
+  AXES, OPERATORS, PERKS, PRODUCERS, SPECIES, WORKSHOPS, ZONES,
+  type BonusId, type PerkId, type ProducerId, type StationId, type WorkshopId, type ZoneId,
 } from '../config/balance';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export interface TreeState {
   /** Coups restants avant la chute. */
@@ -14,7 +14,7 @@ export interface TreeState {
 
 export interface Stats {
   taps: number; treesFelled: number; treesTended: number; crits: number; bonuses: number;
-  coinsAllTime: number; woodAllTime: number; planksAllTime: number;
+  coinsAllTime: number; woodAllTime: number; planksAllTime: number; soldAllTime: number;
   prestiges: number; playSeconds: number;
 }
 
@@ -30,6 +30,8 @@ export interface GameState {
   coins: number; wood: number; planks: number;
   axe: number;
   producers: Record<ProducerId, number>;
+  /** Postes tenus par un opérateur : ils travaillent sans le joueur. */
+  operators: Record<StationId, boolean>;
   upgrades: string[];
   zones: ZoneId[];
   zone: ZoneId;
@@ -64,8 +66,13 @@ export function freshTrees(axe = 0): Record<ZoneId, TreeState[]> {
   return out;
 }
 
-export function emptyProducers(): Record<ProducerId, number> {
-  return Object.fromEntries(PRODUCERS.map((p) => [p.id, 0])) as Record<ProducerId, number>;
+/** Équipe du premier jour : une petite scie et un vieux camion attendent déjà. */
+export function firstProducers(): Record<ProducerId, number> {
+  return Object.fromEntries(PRODUCERS.map((p) => [p.id, p.start ?? 0])) as Record<ProducerId, number>;
+}
+
+export function operators(on: boolean): Record<StationId, boolean> {
+  return Object.fromEntries(OPERATORS.map((o) => [o.id, on])) as Record<StationId, boolean>;
 }
 
 export function emptyWorkshops(): Record<WorkshopId, number> {
@@ -79,7 +86,8 @@ export function createState(now: number): GameState {
     savedAt: now,
     coins: 0, wood: 0, planks: 0,
     axe: 0,
-    producers: emptyProducers(),
+    producers: firstProducers(),
+    operators: operators(false),
     upgrades: [],
     zones: ['clairiere'],
     zone: 'clairiere',
@@ -89,7 +97,7 @@ export function createState(now: number): GameState {
     run: { coins: 0, seconds: 0 },
     stats: {
       taps: 0, treesFelled: 0, treesTended: 0, crits: 0, bonuses: 0,
-      coinsAllTime: 0, woodAllTime: 0, planksAllTime: 0, prestiges: 0, playSeconds: 0,
+      coinsAllTime: 0, woodAllTime: 0, planksAllTime: 0, soldAllTime: 0, prestiges: 0, playSeconds: 0,
     },
     seeds: 0, seedsTotal: 0,
     perks: Object.fromEntries(PERKS.map((p) => [p.id, 0])) as Record<PerkId, number>,

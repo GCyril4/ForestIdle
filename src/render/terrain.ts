@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 import type { ZoneId } from '../config/balance';
 import { Model, seeded } from './geo';
-import { CORNER, distanceTo, groundHeight, HALF, PATHS, RIVER, ROAD, TRUCK_LOOP, zoneAt, CAMP } from './layout';
+import { CORNER, distanceTo, edgeOf, groundHeight, HALF, RIVER, zoneAt, type StreetId } from './layout';
 import { shared, solid } from './material';
 import { C } from './palette';
 
@@ -33,7 +33,6 @@ export class Terrain {
   readonly root = new Object3D();
   private geometry: BufferGeometry;
   private centers: { x: number; z: number; y: number; slope: number }[] = [];
-  private pavedRoad = false;
 
   constructor() {
     const rnd = seeded(5);
@@ -164,13 +163,14 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.26, 0.36, 0.55), uNight);`);
     return new Mesh(g, material);
   }
 
-  /** Repeint le sol selon les zones ouvertes et la route. */
-  paint(unlocked: ReadonlySet<ZoneId>, paved: boolean, hasRoad: boolean): void {
-    this.pavedRoad = paved;
+  /** Repeint l'herbe selon les zones ouvertes. Les chemins sont posés par-dessus : ici, seule l'herbe s'éclaircit à leur bord. */
+  paint(unlocked: ReadonlySet<ZoneId>, streets: readonly StreetId[]): void {
     const attr = this.geometry.getAttribute('color') as BufferAttribute;
     const c = new Color(), mix = new Color();
     this.centers.forEach((t, i) => {
-      const { id, d } = zoneAt(t.x, t.z);
+      let { id, d } = zoneAt(t.x, t.z);
+      const verge = Math.min(...streets.map((k) => edgeOf(t, k)));
+      if (verge - 1.1 < d && (d > 0 || !unlocked.has(id))) { d = verge - 1.1; if (!unlocked.has(id)) id = 'clairiere'; }
       const r1 = noise(t.x, t.z, 1), r2 = noise(t.x, t.z, 2);
       const open = unlocked.has(id);
       const [g1, g2] = ZONE_GRASS[id];
@@ -181,18 +181,6 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.26, 0.36, 0.55), uNight);`);
       }
       const river = distanceTo(t, RIVER);
       if (river < 1.9) c.lerp(mix.set(river < 1.45 ? C.sand : C.grassLight), 0.75);
-      // Terre battue du camp, sentiers et route.
-      if (unlocked.size) {
-        let dirt = 0;
-        const yard = Math.hypot((t.x - CAMP.logPile.x) * 0.8, (t.z - CAMP.logPile.z) * 0.8);
-        dirt = Math.max(dirt, 1 - (yard + r2 * 1.4) / 3.4);
-        for (const zone of unlocked) { const path = PATHS[zone]; if (path) dirt = Math.max(dirt, distanceTo(t, path) < 0.62 + r2 * 0.35 ? 0.85 : 0); }
-        if (dirt > 0) c.lerp(mix.set(r1 > 0.5 ? C.dirt : C.dirtDark), Math.min(0.9, dirt * 1.4));
-        if (hasRoad) {
-          const road = Math.min(distanceTo(t, ROAD), distanceTo(t, TRUCK_LOOP) + 0.35);
-          if (road < 1.25) c.set(this.pavedRoad ? C.stone : C.dirt).lerp(mix.set(this.pavedRoad ? C.stoneDark : C.dirtDark), r1 * 0.6);
-        }
-      }
       if (t.y > 1.9 || t.slope < 0.74) c.set(C.stone).lerp(mix.set(C.stoneDark), r1);
       if (t.y > 4.4 + r2) c.set(C.snow);
       c.offsetHSL(0, 0, (r2 - 0.5) * 0.028);

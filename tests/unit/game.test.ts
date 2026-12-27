@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ACHIEVEMENT_BONUS, ACHIEVEMENTS, AXES, BONUS, CHOP, CRAFT, OFFLINE, PRESTIGE, SAWMILL_STAGES, SPECIES, STORAGE, WORKSHOP_MAX, WORKSHOPS } from '../../src/config/balance';
-import { coinsForSeeds, computeRates, producerCost, steadyIncome, workshopCost, workshopDef, workshopGain } from '../../src/core/economy';
+import { ACHIEVEMENT_BONUS, ACHIEVEMENTS, AXES, BONUS, CHOP, CRAFT, GOALS, OFFLINE, PRESTIGE, SAWMILL_STAGES, SPECIES, STORAGE, WORKSHOP_MAX, WORKSHOPS } from '../../src/config/balance';
+import { coinsForSeeds, computeRates, operatorDef, producerCost, steadyIncome, workshopCost, workshopDef, workshopGain } from '../../src/core/economy';
 import { Game } from '../../src/core/game';
 import { createState } from '../../src/core/state';
 
 /** rng à 0.99 : jamais de coup parfait. */
 const newGame = (rng = () => 0.99) => new Game(createState(0), rng);
+/** Partie dont les deux postes ont leur opérateur. */
+const automatic = () => { const g = newGame(); g.state.operators = { scierie: true, camion: true }; g.invalidate(); return g; };
+const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 10; i++) g.tick(0.1); return g.state.coins; };
 
 describe('couper', () => {
   it('donne du bois à chaque coup, abat puis fait repousser', () => {
@@ -53,18 +56,71 @@ describe('couper', () => {
   });
 });
 
-describe('scier et vendre', () => {
-  it('transforme le bois en pièces', () => {
-    const g = newGame();
+describe('postes de travail', () => {
+  it('à la main : la scie travaille quelques secondes, le camion paie au départ puis revient', () => {
+    const g = newGame(), seen: string[] = [];
+    g.on('start', (e) => seen.push(`scie ${e.wood}`));
+    g.on('saw', (e) => seen.push(`planches ${Math.round(e.planks)}`));
+    g.on('sell', (e) => seen.push(`pièces ${Math.round(e.coins)}`));
+    expect([g.work('scierie'), g.work('camion')]).toEqual([false, false]);
     g.state.wood = 10;
-    expect(g.saw()).toBe(10 * CRAFT.plankYield);
-    expect(g.sell()).toBe(10 * CRAFT.plankYield * CRAFT.plankPrice);
-    expect(g.state).toMatchObject({ wood: 0, planks: 0, coins: 20 });
-    expect(g.saw()).toBe(0);
-    expect(g.sell()).toBe(0);
+    expect(g.work('scierie')).toBe(true);
+    expect(g.work('scierie')).toBe(false);
+    run(g, CRAFT.sawSeconds / 2);
+    expect(g.progress('scierie')).toBeCloseTo(0.5, 5);
+    expect(g.state.wood).toBeCloseTo(5, 5);
+    run(g, CRAFT.sawSeconds / 2 + 0.1);
+    expect(g.progress('scierie')).toBeNull();
+    expect(g.state.wood).toBeCloseTo(0, 6);
+    expect(g.state.planks).toBeCloseTo(10 * CRAFT.plankYield, 6);
+    expect(g.work('camion')).toBe(true);
+    expect(g.state.coins).toBeCloseTo(10 * CRAFT.plankYield * CRAFT.plankPrice, 6);
+    expect(g.state.planks).toBe(0);
+    g.state.planks = 5;
+    expect(g.work('camion')).toBe(false);
+    run(g, CRAFT.tripSeconds + 0.1);
+    expect(g.canWork('camion')).toBe(true);
+    expect(seen).toEqual(['scie 10', 'planches 10', 'pièces 20']);
+  });
+  it('sans opérateur, rien ne se scie ni ne se vend tout seul', () => {
+    const g = newGame();
+    Object.assign(g.state.producers, { apprenti: 5, scierie: 20, camion: 20 });
+    g.invalidate();
+    run(g, 60);
+    expect(g.state).toMatchObject({ planks: 0, coins: 0 });
+    expect(g.state.wood).toBeGreaterThan(0);
+  });
+  it('un opérateur se paie une fois et fait tourner son poste', () => {
+    const g = newGame();
+    expect(g.hireOperator('scierie')).toBe(false);
+    g.state.coins = 1000;
+    expect(g.hireOperator('scierie')).toBe(true);
+    expect(g.state.coins).toBe(1000 - operatorDef('scierie').cost);
+    expect(g.hireOperator('scierie')).toBe(false);
+    g.state.wood = 40;
+    expect(g.work('scierie')).toBe(false);
+    run(g, 10);
+    expect(g.state.wood).toBeCloseTo(0, 6);
+    expect(g.state.planks).toBeCloseTo(40, 6);
+    expect(g.hireOperator('camion')).toBe(true);
+    const coins = g.state.coins;
+    run(g, 10);
+    expect(g.state.coins).toBeCloseTo(coins + 80, 6);
+  });
+  it('embaucher pendant un passage à la main ne perd ni ne crée de bois', () => {
+    const g = newGame();
+    g.state.coins = 1000;
+    g.state.wood = 30;
+    g.work('scierie');
+    run(g, 1);
+    g.hireOperator('scierie');
+    run(g, 20);
+    expect(g.state.wood).toBeCloseTo(0, 6);
+    expect(g.state.planks).toBeCloseTo(30, 6);
+    expect(g.state.stats.planksAllTime).toBeCloseTo(30, 6);
   });
   it('la chaîne automatique conserve la matière', () => {
-    const g = newGame();
+    const g = automatic();
     Object.assign(g.state.producers, { apprenti: 8, scierie: 3, camion: 2 });
     g.invalidate();
     for (let i = 0; i < 600; i++) g.tick(0.1);
@@ -76,11 +132,10 @@ describe('scier et vendre', () => {
 });
 
 describe('stocks', () => {
-  const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 10; i++) g.tick(0.1); };
   it('le parc à bois plein n\'accepte plus rien, et le coup le signale', () => {
     const g = newGame();
     const cap = g.rates.woodCap;
-    expect(cap).toBe(STORAGE.base + STORAGE.hits);
+    expect(cap).toBe(Math.floor((STORAGE.base + STORAGE.hits + g.rates.sawPower * STORAGE.seconds) * (1 + STORAGE.roomPerLevel)));
     g.state.wood = cap - 0.5;
     const seen: { wood: number; full: boolean }[] = [];
     g.on('chop', (e) => seen.push({ wood: e.wood, full: e.full }));
@@ -94,23 +149,28 @@ describe('stocks', () => {
   });
   it('un stock de planches plein bloque le sciage, à la main comme en automatique', () => {
     const g = newGame();
-    Object.assign(g.state.producers, { apprenti: 5, scierie: 3 });
+    g.state.operators.scierie = true;
+    Object.assign(g.state.producers, { apprenti: 50, scierie: 3 });
     g.invalidate();
     run(g, 400);
     expect(g.state.planks).toBeCloseTo(g.rates.plankCap, 6);
     expect(g.state.wood).toBeCloseTo(g.rates.woodCap, 6);
     expect(g.sawBatch()).toBeLessThan(1);
-    expect(g.saw()).toBe(0);
     expect(g.flow.sawn).toBeLessThan(0.01);
-    g.sell();
-    expect(g.saw()).toBeGreaterThan(0);
+    g.state.operators.scierie = false;
+    g.invalidate();
+    expect(g.work('scierie')).toBe(false);
+    expect(g.work('camion')).toBe(true);
+    expect(g.work('scierie')).toBe(true);
   });
-  it('un appui sur Scier ne déborde jamais du dépôt', () => {
+  it('un passage à la scie ne déborde jamais du dépôt', () => {
     const g = newGame();
     g.state.wood = g.rates.woodCap;
     g.state.planks = g.rates.plankCap - 7;
-    expect(g.saw()).toBe(7);
-    expect(g.state.planks).toBe(g.rates.plankCap);
+    expect(g.work('scierie')).toBe(true);
+    run(g, CRAFT.sawSeconds + 0.1);
+    expect(g.state.planks).toBeCloseTo(g.rates.plankCap, 6);
+    expect(g.state.wood).toBeCloseTo(g.rates.woodCap - 7, 6);
   });
   it('chaque niveau de scierie augmente la vitesse et les deux stocks', () => {
     const g = newGame();
@@ -119,7 +179,7 @@ describe('stocks', () => {
     for (let level = 1; level <= 30; level++) {
       expect(g.buyProducer('scierie')).toBe(true);
       const now = g.rates;
-      expect(now.saw).toBeGreaterThan(last.saw);
+      expect(now.sawPower).toBeGreaterThan(last.sawPower);
       expect(now.woodCap).toBeGreaterThan(last.woodCap);
       expect(now.plankCap).toBeGreaterThan(last.plankCap);
       last = { ...now };
@@ -138,30 +198,30 @@ describe('stocks', () => {
     g.state.coins = 1e30;
     for (let i = 0; i < 12; i++) g.buyProducer('scierie');
     g.buyProducer('scierie', 100);
-    expect(seen).toEqual([1, 2, SAWMILL_STAGES.length]);
+    expect(seen).toEqual([2, SAWMILL_STAGES.length]);
     g.buyProducer('apprenti', 100);
-    expect(seen.length).toBe(3);
+    expect(seen.length).toBe(2);
   });
   it('un vieux stock trop grand est conservé, puis se vide', () => {
-    const g = newGame();
+    const g = automatic();
     Object.assign(g.state.producers, { apprenti: 1, scierie: 2, camion: 3 });
     g.state.wood = 5000;
     g.invalidate();
     g.tick(0.1);
-    expect(g.state.wood).toBeGreaterThan(4990);
+    expect(g.state.wood).toBeGreaterThan(4980);
     expect(g.state.wood).toBeLessThan(5000);
     run(g, 1200);
     expect(g.state.wood).toBeLessThan(g.rates.woodCap);
   });
   it('le résultat ne dépend pas de la durée du pas', () => {
-    const make = () => { const g = newGame(); Object.assign(g.state.producers, { apprenti: 30, scierie: 6, camion: 4 }); g.state.achievements = ACHIEVEMENTS.map((a) => a.id); g.invalidate(); return g; };
+    const make = () => { const g = automatic(); Object.assign(g.state.producers, { apprenti: 30, scierie: 6, camion: 4 }); g.state.achievements = ACHIEVEMENTS.map((a) => a.id); g.invalidate(); return g; };
     const fine = make(), coarse = make();
     run(fine, 600);
     for (let i = 0; i < 30; i++) coarse.tick(20);
     expect(coarse.state.coins / fine.state.coins).toBeCloseTo(1, 1);
   });
   it('un stock plein ne coupe pas les gains hors ligne d\'une chaîne complète', () => {
-    const g = newGame();
+    const g = automatic();
     Object.assign(g.state.producers, { apprenti: 40, scierie: 3, camion: 9 });
     g.invalidate();
     const steady = steadyIncome(g.rates) * 8 * 3600 * g.rates.offline;
@@ -170,7 +230,7 @@ describe('stocks', () => {
     expect(report.stopped).toBeNull();
   });
   it('sait si une machine travaille, même quand son stock reste à zéro', () => {
-    const g = newGame();
+    const g = automatic();
     Object.assign(g.state.producers, { apprenti: 1, scierie: 60, camion: 60 });
     g.invalidate();
     for (let i = 0; i < 40; i++) g.tick(0.1);
@@ -182,8 +242,9 @@ describe('stocks', () => {
     for (let i = 0; i < 60; i++) g.tick(0.1);
     expect([g.draining('bois'), g.draining('planches')]).toEqual([false, false]);
   });
-  it('hors ligne, sans camion, l\'équipe s\'arrête quand tout est plein', () => {
+  it('hors ligne, sans opérateur logistique, l\'équipe s\'arrête quand tout est plein', () => {
     const g = newGame();
+    g.state.operators.scierie = true;
     Object.assign(g.state.producers, { apprenti: 10, scierie: 2 });
     g.invalidate();
     const report = g.catchUp(8 * 3600)!;
@@ -193,8 +254,7 @@ describe('stocks', () => {
 });
 
 describe('ateliers', () => {
-  const chain = () => { const g = newGame(); Object.assign(g.state.producers, { apprenti: 20, scierie: 40, camion: 40 }); g.state.achievements = ACHIEVEMENTS.map((a) => a.id); g.invalidate(); return g; };
-  const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 10; i++) g.tick(0.1); return g.state.coins; };
+  const chain = () => { const g = automatic(); Object.assign(g.state.producers, { apprenti: 20, scierie: 40, camion: 40 }); g.state.achievements = ACHIEVEMENTS.map((a) => a.id); g.invalidate(); return g; };
   it('s\'ouvrent sous condition, coûtent leur prix et s\'arrêtent au niveau maximal', () => {
     const g = newGame();
     g.state.coins = 1e6;
@@ -229,9 +289,13 @@ describe('ateliers', () => {
     g.invalidate();
     const seen: number[] = [];
     g.on('saw', (e) => seen.push(e.coins));
-    g.saw();
+    g.on('sell', (e) => seen.push(e.coins));
+    g.work('scierie');
+    run(g, CRAFT.sawSeconds + 0.1);
     expect(seen[0]).toBeCloseTo(10 * CRAFT.plankPrice * workshopGain(workshopDef('ecorce'), 10));
-    expect(g.sell()).toBeCloseTo(10 * CRAFT.plankPrice * (1 + workshopGain(workshopDef('palettes'), 10)));
+    expect(g.state.coins).toBeCloseTo(seen[0]!);
+    g.work('camion');
+    expect(seen[1]).toBeCloseTo(10 * CRAFT.plankPrice * (1 + workshopGain(workshopDef('palettes'), 10)));
   });
   it('ne transforment jamais plus que toutes les planches', () => {
     expect(WORKSHOPS.filter((w) => w.source === 'planches').reduce((a, w) => a + w.share * WORKSHOP_MAX, 0)).toBeLessThanOrEqual(1);
@@ -309,7 +373,7 @@ describe('bonus', () => {
 
 describe('hors ligne', () => {
   const automated = () => {
-    const g = newGame();
+    const g = automatic();
     Object.assign(g.state.producers, { apprenti: 5, scierie: 2, camion: 2 });
     g.invalidate();
     return g;
@@ -346,12 +410,14 @@ describe('prestige', () => {
     const s = g.state;
     s.run.coins = coinsForSeeds(PRESTIGE.minSeeds) * 1.01;
     Object.assign(s.producers, { apprenti: 50 });
+    s.operators = { scierie: true, camion: true };
     s.coins = 1e9; s.axe = 4; s.upgrades = ['pierre']; s.zones = ['clairiere', 'sapiniere']; s.nursery = 5; s.workshops.ecorce = 4;
     s.achievements = ['taps1'];
     g.invalidate();
     expect(g.prestige()).toBe(PRESTIGE.minSeeds);
     expect(s).toMatchObject({ coins: 0, axe: 0, upgrades: [], zones: ['clairiere'], nursery: 0, workshops: createState(0).workshops, seeds: PRESTIGE.minSeeds, seedsTotal: PRESTIGE.minSeeds });
-    expect(s.producers.apprenti).toBe(0);
+    expect(s.producers).toEqual(createState(0).producers);
+    expect(s.operators).toEqual({ scierie: false, camion: false });
     expect(s.achievements).toContain('taps1');
     expect(s.achievements).toContain('pres1');
   });
@@ -362,13 +428,19 @@ describe('prestige', () => {
     const tap = g.rates.tap;
     expect(g.buyPerk('amis')).toBe(true);
     expect(g.state.producers.apprenti).toBe(5);
+    expect(g.state.operators).toEqual({ scierie: true, camion: true });
     expect(g.state.seeds).toBe(5);
-    expect(g.rates.tap).toBe(tap);
+    // Les deux opérateurs offerts valent aussitôt un succès.
+    expect(g.rates.tap).toBeCloseTo(tap * (1 + ACHIEVEMENT_BONUS));
     expect(g.buyPerk('carte')).toBe(false);
   });
 });
 
+const goalAt = (i: number) => GOALS[i]!;
 describe('objectifs et succès', () => {
+  it('le premier objectif paie le premier apprenti', () => {
+    expect(goalAt(0).coins).toBeGreaterThanOrEqual(producerCost('apprenti', 0, 1));
+  });
   it('un objectif atteint se réclame une fois', () => {
     const g = newGame();
     expect(g.claimGoal()).toBe(false);

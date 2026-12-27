@@ -11,7 +11,7 @@ function memory(): Storage & { data: Map<string, string> } {
 function played() {
   const g = new Game(createState(0), () => 0.5);
   g.state.coins = 5e6;
-  g.buyAxe(); g.buyProducer('apprenti', 12); g.buyUpgrade('pierre'); g.buyZone('sapiniere'); g.buyNursery(); g.buyProducer('scierie', 6); g.buyWorkshop('ecorce');
+  g.buyAxe(); g.buyProducer('apprenti', 12); g.buyUpgrade('pierre'); g.buyZone('sapiniere'); g.buyNursery(); g.buyProducer('scierie', 6); g.hireOperator('scierie'); g.buyWorkshop('ecorce');
   for (let i = 0; i < 7; i++) g.hit('clairiere', 2);
   g.tick(3);
   return g.state;
@@ -47,17 +47,20 @@ describe('sauvegarde', () => {
   /** Objectifs des versions passées, dans leur ordre. */
   const V2 = 'g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 g17 g18 g19 g20 g21 g22 g23 g24 g25'.split(' ');
   const V3 = [...V2.slice(0, 6), 'g6b', ...V2.slice(6)];
-  const old = (version: number, extra: object) => { const { workshops: _, ...rest } = createState(0); return JSON.parse(JSON.stringify({ ...rest, version, ...extra })); };
+  const V4 = 'g1 g2 g3 g4 g5 g6 g7 g7b g8 g9 g10 g11 g12 g12b g13 g14 g15 g15b g16 g17 g18 g19 g19b g20 g21 g22 g23 g24 g25'.split(' ');
+  const old = (version: number, extra: object) => { const { workshops: _, operators: __, ...rest } = createState(0); return JSON.parse(JSON.stringify({ ...rest, version, ...extra })); };
   it('migre une sauvegarde de version 2 sans rien perdre des stocks', () => {
     const s = parseState(old(2, { wood: 9e6, planks: 4e6, goal: 6 }), 0);
     expect(s).toMatchObject({ version: SAVE_VERSION, wood: 9e6, planks: 4e6, workshops: createState(0).workshops });
   });
   it('garde l\'objectif en cours d\'une ancienne version', () => {
-    // « Construisez la scierie » a pris la place de l'objectif sur les stocks ; qui l'avait déjà passé voit la suite.
-    const moved: Record<string, string> = { g6b: 'g7', g7: 'g7b' };
-    for (const [version, list] of [[2, V2], [3, V3]] as const) list.forEach((id, goal) => {
-      expect(GOALS[parseState(old(version, { goal }), 0).goal]!.id, `v${version} ${id}`).toBe(moved[id] ?? id);
+    // La scierie a pris la place de l'objectif sur les stocks ; qui l'avait déjà passé voit la suite.
+    // « Gagnez 30 pièces » et « Achetez un camion » ont laissé la place à la scie et au deuxième camion.
+    const gone: Record<string, string> = { g2: 'g1b', g10: 'g10b' }, moved: Record<string, string> = { g6b: 'g7', g7: 'g7b' };
+    for (const [version, list] of [[2, V2], [3, V3], [4, V4]] as const) list.forEach((id, goal) => {
+      expect(GOALS[parseState(old(version, { goal }), 0).goal]!.id, `v${version} ${id}`).toBe(gone[id] ?? (version < 4 ? moved[id] : undefined) ?? id);
     });
+    expect(parseState(old(4, { goal: V4.length }), 0).goal).toBe(GOALS.length);
     expect(parseState(old(2, { goal: V2.length }), 0).goal).toBe(GOALS.length);
     expect(parseState(old(3, { goal: V3.length }), 0).goal).toBe(GOALS.length);
   });
@@ -67,10 +70,21 @@ describe('sauvegarde', () => {
     expect(parseState(old(3, { coins: 1000 }), 0).coins).toBe(1000);
     expect(parseState(old(3, { coins: 1000, run: { coins: 5, seconds: 1 }, storage: { bois: 3, planches: 0 } }), 0).run.coins).toBe(5);
   });
+  it('donne leurs opérateurs aux parties qui avaient déjà une scierie et des camions', () => {
+    const at = (scierie: number, camion: number, extra = {}) => parseState(old(4, { producers: { apprenti: 3, scierie, camion }, ...extra }), 0);
+    expect(at(107, 101)).toMatchObject({ producers: { apprenti: 3, scierie: 107, camion: 101 }, operators: { scierie: true, camion: true } });
+    expect(at(4, 0)).toMatchObject({ producers: { scierie: 4, camion: 1 }, operators: { scierie: true, camion: false } });
+    expect(at(0, 0)).toMatchObject({ producers: { scierie: 1, camion: 1 }, operators: { scierie: false, camion: false } });
+    // Tutoriel déjà fini : il ne revient pas. En cours : le nouveau commence au début.
+    expect(at(1, 1, { tutorial: 5 }).tutorial).toBeGreaterThan(20);
+    expect(at(0, 0, { tutorial: 3 }).tutorial).toBe(0);
+    expect(at(1, 1, { planks: 40, stats: { planksAllTime: 100 } }).stats.soldAllTime).toBe(60);
+  });
   it('corrige les valeurs absurdes', () => {
     const s = parseState({ version: SAVE_VERSION, coins: -5, wood: 'x', axe: 99, producers: { apprenti: null }, zones: ['mars'], zone: 'mars', trees: 3 }, 0);
     expect(s).toMatchObject({ coins: 0, wood: 0, axe: 6, zones: ['clairiere'], zone: 'clairiere' });
-    expect(s.producers.apprenti).toBe(0);
+    expect(s.producers).toMatchObject({ apprenti: 0, scierie: 1, camion: 1 });
+    expect(s.operators).toEqual({ scierie: false, camion: false });
   });
   it('reprend la copie de secours si la sauvegarde est abîmée', () => {
     const storage = memory(), state = played();

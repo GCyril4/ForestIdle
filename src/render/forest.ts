@@ -2,7 +2,7 @@ import { Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Object3D, Quate
 import { SPECIES, ZONES, type SpeciesId, type ZoneId } from '../config/balance';
 import type { GameState } from '../core/state';
 import { seeded } from './geo';
-import { distanceTo, groundHeight, HALF, PATHS, RIVER, ROAD, TRACTOR_LOOP, TREE_SPOTS, TRUCK_LOOP, WORK_SPOTS, zoneAt, ZONE_CENTER, type Spot } from './layout';
+import { distanceTo, edgeOf, groundHeight, HALF, RIVER, STREETS, streetDistance, TREE_SPOTS, WORK_SPOTS, zoneAt, ZONE_CENTER, type Spot, type StreetId } from './layout';
 import { solid } from './material';
 import { flowerModel, rockModel, sproutModel, stumpModel, TREE_HEIGHT, TREE_MODELS, tuftModel, wildFirModel, wildLeafModel } from './models/trees';
 import { C } from './palette';
@@ -168,13 +168,15 @@ export class Forest {
       const { id, d } = zoneAt(x, z);
       if (id === 'clairiere' && d < 0.5) continue;
       const y = groundHeight(x, z);
-      if (y > 3.4 || distanceTo({ x, z }, RIVER) < 2.1 || distanceTo({ x, z }, ROAD) < 1.9 || distanceTo({ x, z }, TRUCK_LOOP) < 1.7) continue;
+      if (y > 3.4 || distanceTo({ x, z }, RIVER) < 2.1) continue;
+      // Les chemins des zones s'ouvrent avec elles ; les autres sont dégagés dès le départ.
+      const path = (Object.keys(STREETS) as StreetId[]).find((s) => edgeOf({ x, z }, s) < 0.95);
+      if (path && !(path in ZONE_CENTER)) continue;
       if (blockers.some((b) => Math.hypot(b.x - x, b.z - z) < b.r)) continue;
       const gap = d < 0 ? 1.75 : 1.5;
       if (taken.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < gap * gap)) continue;
       let zone: ZoneId | null = id !== 'clairiere' && d < 1.5 ? id : null;
-      for (const [pid, path] of Object.entries(PATHS) as [ZoneId, Spot[]][]) if (!zone && distanceTo({ x, z }, path) < 1.3) zone = pid;
-      if (!zone && distanceTo({ x, z }, TRACTOR_LOOP) < 1.5) zone = 'sapiniere';
+      if (path) zone = path as ZoneId;
       const kind = rnd() < (id === 'chenaie' || id === 'erabliere' ? 0.6 : 0.2) ? 1 : 0;
       const w: Wild = { x, y: y - 0.05, z, rot: rnd() * 6.28, size: 0.72 + rnd() * 0.62, zone, kind, index: lists[kind]!.length, k: 1, gone: false, delay: 0 };
       lists[kind]!.push(w); taken.push(w);
@@ -199,7 +201,7 @@ export class Forest {
         for (let t = 0; t < 80; t++) {
           const x = (rnd() * 2 - 1) * (HALF - 3), z = (rnd() * 2 - 1) * (HALF - 3), pt = { x, z };
           const { d } = zoneAt(x, z);
-          if (!g.ok(d, x, z) || distanceTo(pt, RIVER) < 1.5 || distanceTo(pt, TRUCK_LOOP) < 1.4 || distanceTo(pt, ROAD) < 1.4 || blockers.some((b) => Math.hypot(b.x - x, b.z - z) < b.r * 0.8)) { if (t === 79) g.mesh.setMatrixAt(i, HIDDEN); continue; }
+          if (!g.ok(d, x, z) || distanceTo(pt, RIVER) < 1.5 || streetDistance(pt) < 0.35 || blockers.some((b) => Math.hypot(b.x - x, b.z - z) < b.r * 0.8)) { if (t === 79) g.mesh.setMatrixAt(i, HIDDEN); continue; }
           const k = g.min + rnd() * (g.max - g.min);
           m.compose(p.set(x, groundHeight(x, z), z), q.setFromEuler(e.set(0, rnd() * 6.28, 0)), s.set(k, k, k));
           g.mesh.setMatrixAt(i, m);

@@ -38,7 +38,7 @@ export function offlineDialog(r: OfflineReport, onClose: () => void): void {
     body: [
       h('p', {}, nothing ? `${formatDuration(r.seconds)} sans vous : la forêt a repoussé, mais personne n'a travaillé. Embauchez une équipe pour gagner du bois en votre absence.` : `Pendant ${formatDuration(r.seconds)}, votre équipe a continué.`),
       nothing ? '' : list,
-      r.stopped ? h('p', {}, r.stopped === 'bois' ? 'Le parc à bois était plein\u00a0: une scierie le viderait sans vous.' : 'Le dépôt de planches était plein\u00a0: un camion le viderait sans vous.') : '',
+      r.stopped ? h('p', {}, r.stopped === 'bois' ? 'Le parc à bois était plein\u00a0: un opérateur à la scierie le viderait sans vous.' : 'Le dépôt de planches était plein\u00a0: un opérateur logistique le viderait sans vous.') : '',
       nothing ? '' : h('p', { class: 'hint' }, `${capped ? `L'équipe travaille au plus ${formatDuration(r.counted)} sans vous. ` : ''}Rendement en votre absence : ${formatPercent(r.efficiency)}.`),
     ],
     actions: [{ label: nothing ? 'Au travail' : 'Récolter', focus: true }],

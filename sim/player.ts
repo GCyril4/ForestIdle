@@ -1,5 +1,5 @@
 import {
-  AXES, PRODUCERS, UPGRADES, WORKSHOPS, type ProducerId, type Stage, type WorkshopId,
+  AXES, OPERATORS, PRODUCERS, UPGRADES, WORKSHOPS, type ProducerId, type Stage, type WorkshopId,
 } from '../src/config/balance';
 import {
   bottleneck, isMet, milestoneMultiplier, nextZone, nurseryCost, producerCost, producerDef, steadyIncome, woodWorth, workshopCost, workshopGain, zoneCost,
@@ -44,6 +44,8 @@ export interface Milestones {
   profile: string;
   firstPurchase: number | null;
   firstAutomation: number | null;
+  /** Les deux postes ont leur opérateur : la chaîne tourne seule. */
+  fullAutomation: number | null;
   firstPrestige: number | null;
   events: { t: number; label: string }[];
   /** Secondes passées avec le parc à bois plein. */
@@ -60,7 +62,7 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
   const rng = mulberry32(opts.seed ?? 1);
   const game = new Game(createState(0), rng);
   const out: Milestones = {
-    profile: profile.name, firstPurchase: null, firstAutomation: null, firstPrestige: null,
+    profile: profile.name, firstPurchase: null, firstAutomation: null, fullAutomation: null, firstPrestige: null,
     events: [], fullSeconds: 0, longestWait: { seconds: 0, at: 0 }, game,
   };
   const dt = 0.1;
@@ -69,6 +71,7 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
   game.on('buy', (e) => {
     out.firstPurchase ??= t;
     if (e.kind === 'producer') out.firstAutomation ??= t;
+    if (e.kind === 'operator') { log(`opérateur ${e.id}`); if (OPERATORS.every((o) => game.state.operators[o.id])) out.fullAutomation ??= t; }
     if (t - lastBuy > out.longestWait.seconds) out.longestWait = { seconds: t - lastBuy, at: t };
     lastBuy = t;
     if (e.kind === 'zone' || e.kind === 'axe') log(`${e.kind} ${e.id}`);
@@ -90,13 +93,11 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
     const full = game.isFull('bois');
     if (full) out.fullSeconds += dt;
     fullFor = full && tapDebt > 0 ? fullFor + dt : 0;
-    // Comme un vrai joueur, il interrompt la coupe pour scier et vendre, plus tôt si le stock est plein.
-    if ((craftTimer <= 0 || fullFor > FULL_REACTION) && (game.sawBatch() >= 1 || game.sellBatch() >= 1)) {
+    // Comme un vrai joueur, il interrompt la coupe pour lancer la scie et le camion, plus tôt si le stock est plein.
+    if (craftTimer <= 0 || fullFor > FULL_REACTION) {
       const tapBatch = game.woodPerHit(game.bestZone()) * 8;
-      if (s.wood >= tapBatch || s.planks >= 1) {
-        if (game.sawBatch() >= 1) { game.saw(); tapDebt -= 1.5; }
-        if (game.sellBatch() >= 1) { game.sell(); tapDebt -= 1.5; }
-      }
+      if (s.wood >= tapBatch && game.work('scierie')) tapDebt -= 1.5;
+      if ((s.planks >= tapBatch || s.planks >= s.wood) && game.work('camion')) tapDebt -= 1.5;
       craftTimer = early ? 3 : 3 / Math.max(0.15, profile.activeLate);
     }
     const zone = game.bestZone();
@@ -118,7 +119,8 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
     game.claimGoal();
     if (t >= nextDecision) {
       nextDecision = t + profile.decisionSeconds;
-      decide(game);
+      // Bois coupé à la main, chute des arbres comprise : il passe par la scie comme celui de l'équipe.
+      decide(game, game.woodPerHit(zone) * profile.tapsPerSecond * (early ? profile.activeEarly : profile.activeLate) * 1.5);
     }
     if (game.canPrestige()) {
       if (out.firstPrestige === null) { out.firstPrestige = t; log(`prestige possible (${game.pendingSeeds()} graines)`); }
@@ -133,10 +135,12 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
   return out;
 }
 
-function decide(game: Game): void {
+function decide(game: Game, byHand: number): void {
+  // Le premier objectif paie l'apprenti : tout le monde commence par lui.
+  if (game.state.producers.apprenti === 0 && game.state.stats.prestiges === 0 && !game.buyProducer('apprenti')) return;
   for (let i = 0; i < 12; i++) {
     const s = game.state;
-    const options = listOptions(game);
+    const options = listOptions(game, byHand);
     options.sort((a, b) => b.score - a.score);
     const best = options[0];
     if (!best) return;
@@ -148,11 +152,11 @@ function decide(game: Game): void {
   }
 }
 
-function listOptions(game: Game): Option[] {
-  const s = game.state, r = game.rates;
+function listOptions(game: Game, byHand: number): Option[] {
+  const s = game.state, r = { ...game.rates, wood: game.rates.wood + byHand };
   const price = woodWorth(r);
-  const tapIncome = game.woodPerHit(game.bestZone()) * price * 1.5;
-  const income = Math.max(steadyIncome(r), 0) + tapIncome;
+  const tapIncome = byHand * price;
+  const income = Math.max(steadyIncome(r), tapIncome * 0.5);
   const options: Option[] = [];
   const add = (label: string, cost: number, gain: number, buy: () => boolean) => {
     if (cost > income * 1200 + s.coins) return;
@@ -160,7 +164,9 @@ function listOptions(game: Game): Option[] {
   };
   const slow: Stage | null = bottleneck(r);
 
+  for (const o of OPERATORS) if (!s.operators[o.id]) add(`opérateur ${o.id}`, o.cost, r.wood * price * 0.7, () => game.hireOperator(o.id));
   for (const p of PRODUCERS) {
+    if ((p.id === 'scierie' || p.id === 'camion') && !s.operators[p.id]) continue;
     const n = s.producers[p.id];
     const cost = producerCost(p.id, n, 1);
     const unit = n > 0 ? (r.producers[p.id] / n) * (milestoneMultiplier(n + 1) / milestoneMultiplier(n))
@@ -189,7 +195,7 @@ function listOptions(game: Game): Option[] {
     if (e.type === 'production' || e.type === 'yield' || e.type === 'price') gain = income * (e.mult - 1);
     if (e.type === 'producer') {
       const stage = producerDef(e.id).stage;
-      const share = stage === 'bois' ? r.producers[e.id] / Math.max(1e-9, r.wood) : 1;
+      const share = stage === 'bois' ? r.producers[e.id] / r.wood : 1;
       gain = income * (e.mult - 1) * share * (stage === 'bois' || stage === slow ? 1 : 0.15);
     }
     add(u.id, u.cost, gain, () => game.buyUpgrade(u.id));

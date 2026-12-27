@@ -1,5 +1,5 @@
 import {
-  AXES, GOALS, PERKS, PRODUCERS, UPGRADES, WORKSHOP_MAX, WORKSHOPS, ZONES, type BonusId, type PerkId, type ProducerId, type ZoneId,
+  AXES, GOALS, OPERATORS, PERKS, PRODUCERS, UPGRADES, WORKSHOP_MAX, WORKSHOPS, ZONES, type BonusId, type PerkId, type ProducerId, type ZoneId,
 } from '../config/balance';
 import { createState, hitsFor, SAVE_VERSION, type GameState } from './state';
 
@@ -31,6 +31,20 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       goal: goal + [13, 16, 20].filter((at) => goal >= at).length,
     };
   },
+  // v4 : la scierie et les camions tournaient dès l'achat. Qui en a reçoit l'opérateur ; les premiers objectifs changent d'ordre.
+  4: (raw) => {
+    const producers = isObject(raw.producers) ? raw.producers : {}, stats = isObject(raw.stats) ? raw.stats : {};
+    const has = (id: string) => int(producers[id], 0) > 0;
+    const goal = int(raw.goal, 0);
+    return {
+      ...raw,
+      producers: { ...producers, scierie: Math.max(1, int(producers.scierie, 0)), camion: Math.max(1, int(producers.camion, 0)) },
+      operators: { scierie: has('scierie'), camion: has('camion') },
+      stats: { ...stats, soldAllTime: Math.max(0, num(stats.planksAllTime, 0) - num(raw.planks, 0)) },
+      goal: [0, 2, 4, 1, 7, 8, 5, 9, 10, 11, 12][goal] ?? goal + 2,
+      tutorial: int(raw.tutorial, 0) >= 5 ? 99 : 0,
+    };
+  },
 };
 
 function isObject(v: unknown): v is Raw { return typeof v === 'object' && v !== null && !Array.isArray(v); }
@@ -57,7 +71,9 @@ export function parseState(input: unknown, now: number): GameState {
   s.planks = num(raw.planks, 0);
   s.axe = int(raw.axe, 0, 0, AXES.length - 1);
   const producers = isObject(raw.producers) ? raw.producers : {};
-  for (const p of PRODUCERS) s.producers[p.id as ProducerId] = int(producers[p.id], 0);
+  for (const p of PRODUCERS) s.producers[p.id as ProducerId] = int(producers[p.id], p.start ?? 0, p.start ?? 0);
+  const hired = isObject(raw.operators) ? raw.operators : {};
+  for (const o of OPERATORS) s.operators[o.id] = bool(hired[o.id], false);
   const upgrades = Array.isArray(raw.upgrades) ? raw.upgrades : [];
   s.upgrades = UPGRADES.filter((u) => upgrades.includes(u.id)).map((u) => u.id);
   const zones = Array.isArray(raw.zones) ? raw.zones : [];

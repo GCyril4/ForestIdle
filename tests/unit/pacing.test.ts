@@ -8,6 +8,7 @@ describe('rythme (joueur simulé, profil normal)', () => {
     const r = play(profile, 62 * 60, { seed });
     expect(r.firstPurchase!).toBeLessThan(PACING.firstPurchase);
     expect(r.firstAutomation!).toBeLessThan(PACING.firstAutomation);
+    expect(r.fullAutomation!).toBeLessThan(PACING.fullAutomation);
     expect(r.firstPrestige!).toBeGreaterThanOrEqual(PACING.firstPrestige[0]);
     expect(r.firstPrestige!).toBeLessThanOrEqual(PACING.firstPrestige[1]);
     expect(r.longestWait.seconds).toBeLessThan(4 * 60);

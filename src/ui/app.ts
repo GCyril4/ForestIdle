@@ -1,6 +1,6 @@
-import { ACHIEVEMENT_BONUS, BONUS, CHOP, GOALS, MILESTONE_MULTIPLIER, SAWMILL_STAGES, ZONES, type BonusId, type StorageId, type WorkshopId, type ZoneId } from '../config/balance';
+import { ACHIEVEMENT_BONUS, BONUS, CHOP, GOALS, MILESTONE_MULTIPLIER, SAWMILL_STAGES, ZONES, type BonusId, type StationId, type StorageId, type WorkshopId, type ZoneId } from '../config/balance';
 import { Sound } from '../audio/sound';
-import { statValue, workshopDef } from '../core/economy';
+import { operatorDef, statValue, workshopDef } from '../core/economy';
 import { formatNumber, formatPercent, formatRate } from '../core/format';
 import type { Game } from '../core/game';
 import { exportSave, importSave } from '../core/save';
@@ -13,7 +13,7 @@ import { iosInstallDialog, manualInstallDialog, offlineDialog, openDialog } from
 import { h, replay, setClass, setHidden, setText, setVar } from './dom';
 import { icon, type IconName } from './icons';
 import { Shop, TABS, type TabId } from './shop';
-import { Signs } from './signs';
+import { isStation, Signs } from './signs';
 import { count, goalValue } from './text';
 import { Tutorial } from './tutorial';
 
@@ -23,9 +23,9 @@ const BONUS_TEXT: Record<BonusId, { name: string; label: string }> = {
   montgolfiere: { name: 'Montgolfière', label: 'Saluer la montgolfière' },
 };
 
-const FULL_TEXT: Record<StorageId, { title: string; advice: string }> = {
-  bois: { title: 'Parc à bois plein', advice: 'Sciez, ou améliorez la scierie pour l\'agrandir.' },
-  planches: { title: 'Dépôt de planches plein', advice: 'Vendez, ou améliorez la scierie pour l\'agrandir.' },
+const FULL_TEXT: Record<StorageId, { title: string; byHand: string; auto: string }> = {
+  bois: { title: 'Parc à bois plein', byHand: 'Touchez la scie pour le vider.', auto: 'Améliorez la scierie : elle sciera plus vite et tout stockera plus.' },
+  planches: { title: 'Dépôt de planches plein', byHand: 'Touchez le camion pour le vider.', auto: 'Ajoutez un camion pour livrer plus vite.' },
 };
 /** Durée d'un détour de la caméra pour montrer une nouveauté, en secondes. */
 const SHOWCASE_SECONDS = 4.5;
@@ -57,7 +57,6 @@ export class App {
   private goal = { root: h('button', { class: 'goal', type: 'button', id: 'goal' }), name: h('span', { class: 'goal-name' }), value: h('span', { class: 'goal-value' }), bar: h('i') };
   private boosts = h('div', { class: 'boosts' });
   private boostEls: Record<'frenzy' | 'boost', { root: HTMLElement; time: HTMLElement }>;
-  private sawButton: { root: HTMLButtonElement; value: HTMLElement }; private sellButton: { root: HTMLButtonElement; value: HTMLElement };
   private zoneBar = h('nav', { class: 'zones', 'aria-label': 'Zones' }); private zoneButtons = new Map<ZoneId, HTMLButtonElement>();
   private tabs = new Map<TabId, HTMLButtonElement>();
   private sheet: HTMLElement; private sheetTitle = h('h2'); private sheetBody = h('div', { class: 'sheet-body' });
@@ -71,18 +70,9 @@ export class App {
 
   constructor(private game: Game, private pwa: Pwa, private hooks: { save: () => void; replace: (state: Game['state']) => void }) {
     this.world = new World(this.canvas, game, { floater: (x, y, kind, value) => this.float(x, y, kind, value), land: () => this.buzz(18) });
-    this.signs = new Signs(game, this.world, (row) => { this.openTab('equipe'); this.shop.reveal(row); });
+    this.signs = new Signs(game, this.world, { work: (id) => this.workAt(id), hire: (id) => { if (!this.game.hireOperator(id)) { this.signs.show(id); this.sound.play('error'); } }, denied: () => this.sound.play('error') });
     this.thumbs = new Thumbs(this.world.stage.renderer);
     this.shop = new Shop(game, this.thumbs, { denied: () => this.sound.play('error'), prestige: () => this.confirmPrestige(), focusZone: (id) => { this.goTo(id); if (!this.wide.matches) this.openTab(null); } });
-
-    const action = (id: string, ic: IconName, label: string, run: () => void) => {
-      const value = h('span', { class: 'action-value' });
-      const root = h('button', { class: 'action', type: 'button', id }, icon(ic), h('span', { class: 'action-text' }, h('b', {}, label), value));
-      this.repeat(root, run);
-      return { root, value };
-    };
-    this.sawButton = action('saw', 'saw', 'Scier', () => { if (!this.game.saw()) { this.deny(this.sawButton.root); if (this.game.isFull('planches')) this.signs.shake('planches'); } });
-    this.sellButton = action('sell', 'sell', 'Vendre', () => { if (!this.game.sell()) this.deny(this.sellButton.root); });
 
     const boost = (key: string, name: string) => { const time = h('b'); return { root: h('div', { class: `boost ${key}`, hidden: true }, h('span', {}, name), time), time }; };
     this.boostEls = { frenzy: boost('frenzy', `Coupe ×${BONUS.frenzyMultiplier}`), boost: boost('boost', `Équipe ×${BONUS.boostMultiplier}`) };
@@ -94,7 +84,7 @@ export class App {
     this.installButton.addEventListener('click', () => this.install());
 
     const hud = h('header', { class: 'hud' },
-      h('div', { class: 'coins', id: 'coins' }, icon('coin'), this.coins, this.income),
+      h('button', { class: 'coins', type: 'button', id: 'coins', title: 'D\'où viennent vos pièces', click: () => { this.openTab('equipe'); this.shop.revealChain(); } }, icon('coin'), this.coins, this.income),
       h('div', { class: 'hud-buttons' }, this.installButton, this.muteButton, h('button', { class: 'round', type: 'button', id: 'settings', 'aria-label': 'Réglages', title: 'Réglages', click: () => this.settings() }, icon('gear'))));
 
     const nav = h('nav', { class: 'tabs', 'aria-label': 'Boutique' });
@@ -115,9 +105,10 @@ export class App {
     this.tutorial = new Tutorial(game, {
       tree: () => this.tutorialTree(),
       element: (sel) => this.pointAt(sel),
-      openTab: () => this.tab, permanentPanel: () => this.wide.matches,
+      look: (id) => this.keepInSight(id),
+      openTab: () => this.tab, covered: () => this.tab !== null && !this.wide.matches,
     });
-    const play = h('div', { class: 'play' }, this.signs.root, this.floaterLayer, this.bonusButton, hud, h('div', { class: 'under-hud' }, this.goal.root, this.boosts), this.zoneBar, h('div', { class: 'actions' }, this.sawButton.root, this.sellButton.root));
+    const play = h('div', { class: 'play' }, this.signs.root, this.floaterLayer, this.bonusButton, hud, h('div', { class: 'under-hud' }, this.goal.root, this.boosts), this.zoneBar);
     this.ui.append(play, this.sheet, nav, this.toasts, this.tutorial.root, this.flash);
     for (let i = 0; i < 26; i++) { const f = h('span'); this.floaters.push(f); this.floaterLayer.append(f); }
 
@@ -181,10 +172,10 @@ export class App {
   /** Indique à la caméra la partie de l'écran réellement visible. */
   private measure(instant = false): void {
     const c = this.canvas.getBoundingClientRect();
-    const hud = this.ui.querySelector('.under-hud')!.getBoundingClientRect(), actions = this.ui.querySelector('.actions')!.getBoundingClientRect();
+    const hud = this.ui.querySelector('.under-hud')!.getBoundingClientRect();
     const open = this.tab !== null && !this.wide.matches;
-    const sheetTop = window.innerHeight - this.sheet.offsetHeight - (this.ui.querySelector('.tabs') as HTMLElement).offsetHeight;
-    const insets = { top: Math.max(0, hud.top - c.top + 24), left: 0, right: 0, bottom: Math.max(0, c.bottom - (open ? sheetTop : actions.top)) };
+    const tabsTop = this.wide.matches ? c.bottom : window.innerHeight - (this.ui.querySelector('.tabs') as HTMLElement).offsetHeight;
+    const insets = { top: Math.max(0, hud.top - c.top + 24), left: 0, right: 0, bottom: Math.max(0, c.bottom - (open ? tabsTop - this.sheet.offsetHeight : tabsTop)) };
     this.world.stage.insets = insets;
     this.signs.top = this.goal.root.getBoundingClientRect().bottom - c.top + 4;
     if (instant) this.world.stage.snapInsets();
@@ -192,18 +183,24 @@ export class App {
 
   /* ------------------------------------------------------------ Gestes */
 
-  /** Bouton qui répète son action tant qu'on le maintient. */
-  private repeat(el: HTMLButtonElement, run: () => void): void {
-    let timer = 0;
-    const stop = () => { clearTimeout(timer); timer = 0; };
-    const again = () => { run(); timer = window.setTimeout(again, 260); };
-    el.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; this.sound.unlock(); run(); stop(); timer = window.setTimeout(again, 420); });
-    for (const t of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) el.addEventListener(t, stop);
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
-    // Clavier et lecteurs d'écran : un clic sans pointeur (detail = 0).
-    el.addEventListener('click', (e) => { if (e.detail === 0) { this.sound.unlock(); run(); } });
+  /** Le joueur touche un poste : il le fait tourner lui-même, ou ouvre sa fiche si un opérateur s'en charge. */
+  private workAt(id: StationId): void {
+    const g = this.game;
+    this.sound.unlock();
+    if (g.state.operators[id]) { this.signs.show(id); this.sound.play('open'); return; }
+    if (g.work(id) || g.progress(id) !== null) return;
+    // Rien à faire : dire pourquoi, sur place.
+    const full = id === 'scierie' && g.state.wood >= 1, p = this.world.anchorScreen(id);
+    this.signs.refuse(id);
+    this.signs.shake(id === 'camion' || full ? 'planches' : 'bois');
+    this.sound.play('error');
+    if (p) this.say(p.x, p.y - 30, full ? 'Dépôt plein' : id === 'scierie' ? 'Pas de bois' : 'Pas de planches', 'plein');
   }
-  private deny(el: HTMLElement): void { replay(el, 'nope'); this.sound.play('error'); }
+  /** Ramène la vue sur la clairière si un poste est sorti de l'écran. */
+  private keepInSight(id: StationId): void {
+    const p = this.world.anchorScreen(id), st = this.world.stage;
+    if (p && (p.x < 60 || p.x > st.width - 60 || p.y < this.signs.top + 40 || p.y > st.height - st.insets.bottom - 40)) this.world.focusZone('clairiere');
+  }
 
   private chop(px: number, py: number): { zone: ZoneId; tree: number } | null {
     const hit = this.world.pick(px, py);
@@ -249,7 +246,7 @@ export class App {
       end(e);
     });
     // La fiche s'ouvre au clic qui suit : affichée dès le relâchement, elle recevrait elle-même ce clic.
-    c.addEventListener('click', () => { if (tapped) { this.signs.show(tapped); this.sound.play('open'); } tapped = null; });
+    c.addEventListener('click', () => { if (tapped && isStation(tapped)) this.workAt(tapped); else if (tapped) { this.signs.show(tapped); this.sound.play('open'); } tapped = null; });
     c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', (e) => { e.preventDefault(); stage.zoomBy(Math.exp(-e.deltaY * 0.0012)); }, { passive: false });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -267,8 +264,8 @@ export class App {
     const k = e.key.toLowerCase();
     if (k === 'escape') this.openTab(null);
     else if (e.repeat) return;
-    else if (k === 's') this.game.saw();
-    else if (k === 'v') this.game.sell();
+    else if (k === 's') this.workAt('scierie');
+    else if (k === 'v') this.workAt('camion');
     else if (k === 'm') this.muteButton.click();
     else if (k === 'c' || (k === ' ' && !(e.target instanceof HTMLButtonElement))) { e.preventDefault(); this.sound.unlock(); this.chopAny(); }
     else if (['1', '2', '3', '4'].includes(k)) this.openTab(TABS[Number(k) - 1]!.id);
@@ -290,10 +287,11 @@ export class App {
     return r?.width ? { x: r.left + r.width / 2, y: r.top + r.height * 0.6 } : null;
   }
   /** Un arbre adulte bien visible, que rien ne recouvre. */
+  private treeLook = -1;
   private tutorialTree(): { x: number; y: number } | null {
     if (this.tab && !this.wide.matches) return this.pointAt('#close-sheet');
     const trees = this.game.state.trees.clairiere, r = this.canvas.getBoundingClientRect();
-    const hidden = [...this.ui.querySelectorAll('.hud, .goal, .bubble, .actions, .sign')].map((e) => e.getBoundingClientRect());
+    const hidden = [...this.ui.querySelectorAll('.hud, .goal, .bubble, .zones, .stock, .act, .hire')].map((e) => e.getBoundingClientRect());
     let first: { x: number; y: number } | null = null;
     for (const i of [0, 2, 1, 5, 3, 4, ...trees.keys()]) {
       if (trees[i]!.growth < 1) continue;
@@ -301,6 +299,8 @@ export class App {
       first ??= at;
       if (at.x > r.left + 30 && at.x < r.right - 60 && hidden.every((b) => at.x < b.left - 10 || at.x > b.right + 10 || at.y < b.top - 10 || at.y > b.bottom + 34)) return at;
     }
+    // Tous les arbres sont cachés : la vue revient une fois sur la clairière, puis laisse le joueur regarder où il veut.
+    if (this.treeLook !== this.game.state.tutorial) { this.treeLook = this.game.state.tutorial; this.world.focusZone('clairiere'); }
     return first;
   }
 
@@ -310,19 +310,21 @@ export class App {
     const g = this.game, snd = this.sound;
     g.on('chop', (e) => { snd.play(e.crit ? 'crit' : 'chop'); if (e.crit) this.buzz(12); if (e.felled) snd.play('fall'); if (e.full) { this.signs.shake('bois'); this.warnFull('bois'); } });
     g.on('tend', () => snd.play('tend'));
-    g.on('saw', () => { snd.play('saw'); replay(this.sawButton.root, 'pop'); });
-    g.on('sell', () => { snd.play('sell'); replay(this.sellButton.root, 'pop'); replay(this.coins.parentElement!, 'pop'); });
+    g.on('start', () => { snd.play('saw'); this.buzz(8); });
+    g.on('saw', () => snd.play('tend'));
+    g.on('sell', () => { snd.play('sell'); this.buzz(8); replay(this.coins.parentElement!, 'pop'); });
     g.on('buy', (e) => {
-      snd.play(e.kind === 'zone' ? 'zone' : e.kind === 'producer' || e.kind === 'nursery' || e.kind === 'workshop' ? 'buy' : 'upgrade');
+      snd.play(e.kind === 'zone' ? 'zone' : e.kind === 'producer' || e.kind === 'nursery' || e.kind === 'workshop' || e.kind === 'operator' ? 'buy' : 'upgrade');
       this.buzz(10);
       if (e.kind === 'zone') { const z = ZONES.find((x) => x.id === e.id)!; this.toast('forest', `${z.name} est ouverte`, 'De nouveaux arbres à couper.'); if (!this.wide.matches) this.openTab(null); }
+      if (e.kind === 'operator') { const d = operatorDef(e.id as StationId); this.toast('team', `${d.name} en poste`, d.id === 'scierie' ? 'La scie tourne toute seule.' : 'Les camions partent tout seuls.', { important: true }); }
       if (e.kind === 'workshop' && g.state.workshops[e.id as WorkshopId] === 1) { const d = workshopDef(e.id as WorkshopId); this.toast('plank', `Nouveau : ${d.name.toLowerCase()}`, d.text, { important: true }); this.showcase(d.id); }
       this.slow = 0;
     });
     g.on('evolve', (e) => {
       const stage = SAWMILL_STAGES[e.stage - 1]!;
       snd.play('zone');
-      this.toast('saw', e.stage === 1 ? 'Votre scierie est ouverte' : `Nouvelle allure : ${stage.name.toLowerCase()}`, e.stage === 1 ? stage.text : `${stage.text} Vitesse ×${MILESTONE_MULTIPLIER}.`, { important: e.stage > 1 });
+      this.toast('saw', `Nouvelle allure : ${stage.name.toLowerCase()}`, `${stage.text} Vitesse ×${MILESTONE_MULTIPLIER}.`, { important: true });
       this.showcase('scierie');
     });
     g.on('goal', (e) => { snd.play('goal'); this.toast('trophy', 'Objectif atteint', `+${count(e.coins, 'pièce')}`); this.slow = 0; });
@@ -340,14 +342,15 @@ export class App {
     const s = this.game.state;
     if (this.warned.has(id) || this.tutorial.active || s.producers.scierie > 5 || s.stats.prestiges > 0) return;
     this.warned.add(id);
-    this.toast(id === 'bois' ? 'log' : 'plank', FULL_TEXT[id].title, FULL_TEXT[id].advice);
+    this.toast(id === 'bois' ? 'log' : 'plank', FULL_TEXT[id].title, FULL_TEXT[id][s.operators[id === 'bois' ? 'scierie' : 'camion'] ? 'auto' : 'byHand']);
   }
 
   private buzz(ms: number): void { if (this.game.state.settings.haptics) navigator.vibrate?.(ms); }
 
-  private float(x: number, y: number, kind: string, value: number): void {
+  private float(x: number, y: number, kind: string, value: number): void { this.say(x, y, kind === 'plein' ? 'Stock plein' : `+${formatNumber(Math.max(1, value))}`, kind); }
+  private say(x: number, y: number, text: string, kind: string): void {
     const el = this.floaters[this.floaterIndex++ % this.floaters.length]!;
-    setText(el, kind === 'plein' ? 'Stock plein' : `+${formatNumber(Math.max(1, value))}`);
+    setText(el, text);
     el.className = '';
     void el.offsetWidth;
     // En éventail : des coups rapprochés au même endroit restent lisibles.
@@ -440,7 +443,7 @@ export class App {
         h('p', { class: 'hint' }, 'La partie est enregistrée toute seule sur cet appareil. Exportez-la pour la garder ou la déplacer.'),
         h('div', { class: 'pair' }, button('Exporter', () => { d.close(); this.exportDialog(); }), button('Importer', () => { d.close(); this.importDialog(); })),
         button('Tout effacer', () => { d.close(); this.resetDialog(); }, 'danger'),
-        h('p', { class: 'hint about' }, 'Clairbois. Raccourcis clavier : espace pour couper, S pour scier, V pour vendre, 1 à 4 pour les onglets, M pour le son.'),
+        h('p', { class: 'hint about' }, 'Clairbois. Raccourcis clavier : espace pour couper, S pour la scie, V pour le camion, 1 à 4 pour les onglets, M pour le son.'),
       ],
     });
   }
@@ -519,15 +522,11 @@ export class App {
 
   private refresh(every: number): void {
     this.slow = every;
-    const g = this.game, s = g.state, r = g.rates;
+    const g = this.game, s = g.state;
     setText(this.coins, formatNumber(s.coins));
     setText(this.income, g.income > 0.05 ? `+${formatRate(g.income)}/s` : '');
     this.signs.update();
-    if (g.isFull('planches') && s.producers.camion === 0) this.warnFull('planches');
-    const saw = g.sawBatch(), sell = g.sellBatch();
-    setText(this.sawButton.value, saw >= 1 ? count(saw * r.plankYield, 'planche') : s.wood >= 1 ? 'Dépôt plein' : g.draining('bois') ? 'Tout est scié' : 'Coupez du bois');
-    setText(this.sellButton.value, sell >= 1 ? `+${count(sell * r.salePrice, 'pièce')}` : g.draining('planches') ? 'Tout est vendu' : 'Pas de planches');
-    setClass(this.sawButton.root, 'ready', saw >= 1); setClass(this.sellButton.root, 'ready', sell >= 1);
+    if (g.isFull('planches') && !s.operators.camion) this.warnFull('planches');
 
     const goal = g.currentGoal();
     setHidden(this.goal.root, !goal);

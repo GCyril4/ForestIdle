@@ -187,3 +187,11 @@ export function trainCar(kind: number): BufferGeometry {
   else m.box(0.17, 0.11, 0.26, color, { y: 0.1 }).ico(0.07, kind === 1 ? C.woodCut : C.orange, { y: 0.22, z: -0.05 }).ico(0.06, kind === 1 ? C.green : C.purple, { y: 0.22, z: 0.06 });
   return m.build();
 }
+
+/** Caisse qui voyage sur les petits tapis. */
+export function parcel(): BufferGeometry {
+  const m = new Model();
+  m.box(0.4, 0.2, 0.34, C.woodLight, {}).box(0.34, 0.06, 0.28, C.woodCut, { y: 0.18, rough: 0.02 });
+  for (const s of [-1, 1]) m.box(0.42, 0.05, 0.03, C.woodDark, { y: 0.13, z: s * 0.17 }).box(0.42, 0.05, 0.03, C.woodDark, { y: 0.02, z: s * 0.17 });
+  return m.build();
+}
