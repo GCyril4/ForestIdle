@@ -186,7 +186,7 @@ export class Signs {
     }
     if (id === 'camion') {
       const n = s.producers.camion;
-      return { title: `Quai : ${n} camion${n > 1 ? 's' : ''}`, lines: [`Livre jusqu'à ${formatRate(r.sell)} planches/s.`, `1 planche rapporte ${formatRatio(r.salePrice)} pièces.`], offer: { label: 'Ajouter un camion', cost: producerCost('camion', n, 1), run: () => g.buyProducer('camion') } };
+      return { title: `Quai : ${n} camion${n > 1 ? 's' : ''}`, lines: [`Livre jusqu'à ${formatRate(r.sell)} planches/s.`, `1 planche vaut ${formatRatio(r.plankPrice)} pièces.`], offer: { label: 'Ajouter un camion', cost: producerCost('camion', n, 1), run: () => g.buyProducer('camion') } };
     }
     const d = workshopDef(id), n = s.workshops[id], cost = workshopCost(id, n), run = () => g.buyWorkshop(id);
     if (!n) return { title: `Terrain libre : ${d.name.toLowerCase()}`, lines: [d.text, workshopText(d, 1)], offer: { label: 'Ouvrir', cost, run } };

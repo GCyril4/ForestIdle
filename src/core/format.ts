@@ -49,3 +49,8 @@ export function formatRatio(value: number): string {
   const cut = (Math.floor(value * (value < 10 ? 100 : 10) + 1e-6) / (value < 10 ? 100 : 10));
   return String(cut).replace('.', ',');
 }
+
+/** Part d'un total, sans décimale : « 49 % », « < 1 % ». */
+export function formatShare(ratio: number): string {
+  return ratio > 0 && ratio < 0.01 ? '<\u00a01\u00a0%' : `${Math.round(ratio * 100)}\u00a0%`;
+}

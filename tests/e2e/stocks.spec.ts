@@ -71,7 +71,7 @@ test('les fiches améliorent la scierie et le quai, sans ouvrir la boutique', as
   await page.evaluate(() => window.clairbois.app.signs.hide());
   await page.locator('#tag-camion').click();
   await expect(info).toContainText('Quai : 2 camions');
-  await expect(info).toContainText(/1 planche rapporte .+ pièces/);
+  await expect(info).toContainText(/1 planche vaut .+ pièces/);
   await buy.click();
   await expect(info).toContainText('Quai : 3 camions');
   // Trop cher : rien n'est acheté.
@@ -183,17 +183,28 @@ test('un terrain libre s\'ouvre depuis la scène', async ({ page }) => {
   await expect(page.locator('#info')).toContainText('Broyeur d\'écorce niveau');
 });
 
-test('la carte de la chaîne explique le revenu : bois, planches, puis pièces', async ({ page }) => {
+test('l\'équipe est regroupée par étape, avec le maximum et le réel de chaque groupe', async ({ page }) => {
   await open(page);
   await rich(page);
   await page.evaluate(() => { const { game } = window.clairbois; game.state.zones = ['clairiere']; game.invalidate(); });
   await page.waitForTimeout(3000);
   await page.locator('#coins').click();
-  const chain = page.locator('.chain');
-  await expect(chain).toBeVisible();
-  await expect(chain).toContainText(/Scierie.+\sbois\s×\s.+ =\s.+\splanches/);
-  await expect(chain).toContainText(/Camions.+\splanches\s×\s.+ =\s.+\spièces/);
-  await expect(chain.locator('.tip').first()).toContainText(/manque|attend/);
+  const group = (id: string) => page.locator(`[data-group="${id}"]`), head = (id: string) => group(id).locator('.group-head');
+  await expect(page.locator('.gains-card')).toContainText(/Vos gains.+pièces\/s.+freine/);
+  await expect(head('bois')).toContainText(/Récolte.*max .+ bois\/s.*En ce moment/);
+  await expect(head('planches')).toContainText(/Transformation.*max .+ bois\/s.*Donne .+ planches\/s/);
+  await expect(head('vente')).toContainText(/Transport.*max .+ planches\/s.*Donne .+ pièces\/s/);
+  await expect(page.locator('.group.slow')).toHaveCount(1);
+  // Chaque ligne est rangée dans son groupe, et le total est bien la somme des lignes.
+  for (const [id, rows] of [['bois', ['apprenti', 'bucheron']], ['planches', ['scierie']], ['vente', ['camion']]] as const) for (const row of rows) await expect(group(id).locator(`[data-id="${row}"]`)).toBeAttached();
+  const sums = await page.evaluate(() => { const r = window.clairbois.game.rates, p = r.producers; return [p.apprenti + p.bucheron + p.tracteur + p.abatteuse - r.wood, p.scierie - r.sawPower, p.camion - r.sellPower]; });
+  for (const gap of sums) expect(Math.abs(gap)).toBeLessThan(1e-6);
+  // Un groupe se replie sans perdre son total.
+  await head('bois').click();
+  await expect(group('bois').locator('.list')).toBeHidden();
+  await expect(head('bois')).toContainText(/max .+ bois\/s/);
+  await head('bois').click();
+  await expect(group('bois').locator('[data-id="apprenti"]')).toBeVisible();
   // Le revenu du bandeau est bien celui de la carte.
   const { sold, price, income } = await page.evaluate(() => { const { game } = window.clairbois; return { sold: game.flow.sold, price: game.rates.salePrice, income: game.income }; });
   expect(Math.abs(sold * price - income) / income).toBeLessThan(0.1);

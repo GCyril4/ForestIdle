@@ -4,7 +4,7 @@ import {
 import {
   bottleneck, coinsForSeeds, isMet, maxAffordable, nextMilestone, nextZone, nurseryCost, perkCost, producerCost, sawmillStage, seedMultiplier, speciesOf, statValue, workshopCost, zoneCost,
 } from '../core/economy';
-import { formatDuration, formatNumber, formatPercent, formatRate, formatRatio, formatTidy } from '../core/format';
+import { formatDuration, formatNumber, formatPercent, formatRate, formatRatio, formatShare, formatTidy } from '../core/format';
 import type { Game } from '../core/game';
 import type { Thumbs } from '../render/thumbs';
 import { h, replay, setClass, setHidden, setText, setVar } from './dom';
@@ -24,9 +24,15 @@ export interface ShopHooks { denied: () => void; prestige: () => void; focusZone
 interface Row { root: HTMLElement; title: HTMLElement; badge: HTMLElement; line: HTMLElement; sub: HTMLElement; bar: HTMLElement; button: HTMLButtonElement; cost: HTMLElement; note: HTMLElement; img: HTMLImageElement }
 type Amount = 1 | 10 | 'max';
 
-/** Contenu des quatre panneaux. Construit une fois, puis mis à jour sur place. */
-type ChainLine = 'bois' | 'planches' | 'vente' | 'ateliers';
+/** Un groupe de l'onglet Équipe : son maximum, ce qui passe vraiment, puis ses lignes. */
+interface Group { root: HTMLElement; head: HTMLButtonElement; total: HTMLElement; now: HTMLElement; gives: HTMLElement; bar: HTMLElement; list: HTMLElement }
+type GroupId = 'bois' | 'planches' | 'vente' | 'ateliers';
+const GROUPS: readonly { id: GroupId; name: string; icon: IconName }[] = [
+  { id: 'bois', name: 'Récolte', icon: 'axe' }, { id: 'planches', name: 'Transformation', icon: 'saw' },
+  { id: 'vente', name: 'Transport', icon: 'truck' }, { id: 'ateliers', name: 'Ateliers', icon: 'coin' },
+];
 
+/** Contenu des quatre panneaux. Construit une fois, puis mis à jour sur place. */
 export class Shop {
   readonly panels: Record<TabId, HTMLElement>;
   private amount: Amount = 1;
@@ -52,7 +58,8 @@ export class Shop {
   private achievements = new Map<string, { root: HTMLElement; bar: HTMLElement; value: HTMLElement }>();
   private achievementTitle = h('h3');
   private stats = new Map<string, HTMLElement>();
-  private chain!: { root: HTMLElement; lines: Record<ChainLine, HTMLElement>; tip: HTMLElement };
+  private gains = { root: h('div', { class: 'gains-card card' }), total: h('b'), detail: h('span', { class: 'sub' }), tip: h('p', { class: 'tip' }) };
+  private groups = {} as Record<GroupId, Group>;
   private amountButtons: HTMLButtonElement[] = [];
 
   constructor(private game: Game, private thumbs: Thumbs, private hooks: ShopHooks) {
@@ -84,15 +91,9 @@ export class Shop {
       this.amountButtons.push(b);
       seg.append(b);
     }
-    // Le trajet du bois, un poste par ligne : ce qui entre, ce que vaut chaque unité, ce qui sort.
-    const lines = {} as Record<ChainLine, HTMLElement>, rows: HTMLElement[] = [];
-    for (const [id, ic, name] of [['bois', 'axe', 'Coupe'], ['planches', 'saw', 'Scierie'], ['vente', 'truck', 'Camions'], ['ateliers', 'coin', 'Ateliers']] as const) {
-      lines[id] = h('span');
-      rows.push(h('li', {}, icon(ic), h('b', {}, name), lines[id]));
-    }
-    const tip = h('p', { class: 'tip' }), table = h('ul', { class: 'flows' }, ...rows);
-    this.chain = { root: h('div', { class: 'chain card' }, h('h3', {}, 'Chaque seconde'), table, tip), lines, tip };
-    const list = h('div', { class: 'list' });
+    const { root, total, detail, tip } = this.gains;
+    root.append(h('div', { class: 'gains-top' }, h('span', {}, 'Vos gains'), total), detail, tip);
+    for (const g of GROUPS) this.groups[g.id] = this.group(g.name, g.icon, g.id);
     for (const p of PRODUCERS) {
       const row = this.row(`producer:${p.id}`, () => this.attempt(row, () => this.game.buyProducer(p.id, this.quantity(p.id))));
       setText(row.title, p.name);
@@ -105,15 +106,15 @@ export class Shop {
         setText(hire.title, o.name); setText(hire.line, o.text);
         hire.root.dataset.id = `operateur-${o.id}`;
         this.operators.set(o.id, hire);
-        list.append(hire.root);
+        this.groups[p.stage].list.append(hire.root);
       }
-      list.append(row.root);
+      this.groups[p.stage].list.append(row.root);
     }
     // Les allures de la scierie, sous sa ligne : on voit ce qui vient.
     SAWMILL_STAGES.forEach((st, i) => this.evolution.append(h('li', { title: st.name }, this.thumbs.image(`mill:${i + 1}`), h('span', {}, `Niv. ${st.level}`))));
     this.producers.get('scierie')!.root.after(this.evolution);
 
-    const shops = h('div', { class: 'list' });
+    const shops = this.groups.ateliers.list;
     for (const d of WORKSHOPS) {
       const row = this.row(`workshop:${d.id}`, () => this.attempt(row, () => this.game.buyWorkshop(d.id)));
       setText(row.title, d.name);
@@ -121,7 +122,21 @@ export class Shop {
       this.workshops.set(d.id, row);
       shops.append(row.root);
     }
-    return h('div', {}, seg, this.chain.root, list, h('h3', {}, 'Ateliers'), h('p', { class: 'hint' }, 'Des investissements au choix. Ils ajoutent des pièces à votre chaîne, sans jamais la ralentir.'), shops, this.nextWorkshops);
+    shops.append(this.nextWorkshops);
+    return h('div', {}, seg, root, ...GROUPS.map((g) => this.groups[g.id].root));
+  }
+
+  /** L'en-tête donne le total du groupe et replie ses lignes : tout replié, on compare les postes d'un coup d'œil. */
+  private group(name: string, ic: IconName, id: GroupId): Group {
+    const total = h('b'), now = h('span'), gives = h('span'), bar = h('i'), list = h('div', { class: 'list', id: `groupe-${id}` });
+    const head = h('button', { class: 'group-head', type: 'button', 'aria-expanded': 'true', 'aria-controls': list.id, click: () => {
+      const open = list.hidden;
+      setHidden(list, !open);
+      head.setAttribute('aria-expanded', String(open));
+    } }, icon(ic), h('span', { class: 'group-text' }, h('span', { class: 'group-top' }, h('strong', {}, name), total), h('span', { class: 'bar' }, bar), now, gives), h('i', { class: 'chevron' }));
+    const root = h('section', { class: 'group' }, head, list);
+    root.dataset.group = id;
+    return { root, head, total, now, gives, bar, list };
   }
 
   private buildTools(): HTMLElement {
@@ -213,11 +228,11 @@ export class Shop {
     if (k !== null) setVar(row.bar, '--k', String(Math.round(Math.min(1, Math.max(0, k)) * 200) / 200));
   }
 
-  /** Montre d'où viennent les pièces : la chaîne, en haut de l'onglet Équipe. */
-  revealChain(): void {
-    if (this.chain.root.hidden) return;
-    this.chain.root.scrollIntoView({ block: 'center' });
-    replay(this.chain.root, 'bought');
+  /** Montre d'où viennent les pièces, en haut de l'onglet Équipe. */
+  revealGains(): void {
+    if (this.gains.root.hidden) return;
+    this.gains.root.scrollIntoView({ block: 'center' });
+    replay(this.gains.root, 'bought');
   }
 
   /** Y a-t-il quelque chose à acheter ou à prendre dans cet onglet ? */
@@ -254,7 +269,6 @@ export class Shop {
   private updateTeam(): void {
     const s = this.game.state, r = this.game.rates;
     ([1, 10, 'max'] as const).forEach((a, i) => { const b = this.amountButtons[i]!; setClass(b, 'on', a === this.amount); b.setAttribute('aria-pressed', String(a === this.amount)); });
-    this.updateChain();
     for (const o of OPERATORS) {
       const row = this.operators.get(o.id)!;
       setHidden(row.root, !this.hirable(o.id));
@@ -276,11 +290,10 @@ export class Shop {
       setText(row.title, p.name);
       setText(row.badge, n > 0 ? (p.leveled ? `Niv. ${n}` : String(n)) : '');
       const unit = STAGE_UNIT[p.stage];
-      const station = p.id === 'scierie' || p.id === 'camion', use = p.id === 'scierie' ? this.game.flow.sawn / r.sawPower : this.game.flow.sold / r.sellPower;
-      const used = station && s.operators[p.id as StationId] ? `Sert à ${formatPercent(Math.min(1, use))}` : '';
-      setText(row.line, n > 0 ? `${station ? 'Jusqu\'à ' : ''}${formatRate(r.producers[p.id])} ${unit}` : p.text);
+      const rate = r.producers[p.id], part = rate / r.wood;
+      setText(row.line, n > 0 ? `${formatRate(rate)} ${unit}${p.stage === 'bois' && part < 0.9995 ? ` (${formatShare(part)})` : ''}` : p.text);
       const next = nextMilestone(n), prev = MILESTONES.filter((m) => m <= n).at(-1) ?? 0;
-      setText(row.sub, [used, p.leveled ? `stocks de ${formatNumber(r.woodCap)}` : n > 0 && next ? `×2 à ${next}` : ''].filter(Boolean).join(', ').replace(/^s/, 'S'));
+      setText(row.sub, n > 0 ? `${formatRate(rate / n)} ${p.leveled ? 'par niveau' : 'chacun'}${next ? `, ×2 à ${next}` : ''}` : '');
       this.progress(row, n > 0 && next ? (n - prev) / (next - prev) : null);
       const q = this.quantity(p.id);
       this.price(row, producerCost(p.id, n, q), s.coins, `${p.leveled ? 'Améliorer' : 'Acheter'} ${q > 1 ? q : ''}`.trim());
@@ -302,6 +315,7 @@ export class Shop {
       this.progress(row, level ? level / WORKSHOP_MAX : null);
       this.price(row, cost, s.coins, cost === null ? '' : level ? 'Agrandir' : 'Ouvrir');
     }
+    this.updateGroups();
     const key = locked.join();
     if (key !== this.nextWorkshopsKey) {
       this.nextWorkshopsKey = key;
@@ -310,27 +324,39 @@ export class Shop {
   }
 
   /**
-   * Trois unités différentes se suivent : du bois, des planches, des pièces. Chaque ligne est un calcul juste,
-   * fait sur ce qui passe vraiment, et la phrase du bas nomme l'étape qui freine les autres.
+   * Chaque en-tête donne le maximum du groupe, puis ce qui passe vraiment. Deux groupes voisins partagent une unité :
+   * la récolte et la scierie se comparent en bois, la scierie et les camions en planches. Le groupe qui freine ressort.
    */
-  private updateChain(): void {
-    const s = this.game.state, r = this.game.rates, { sawn, sold } = this.game.flow, slow = bottleneck(r), c = this.chain;
+  private updateGroups(): void {
+    const s = this.game.state, r = this.game.rates, { cut, sawn, sold } = this.game.flow, slow = bottleneck(r), n = formatRate;
+    const shops = WORKSHOPS.reduce((sum, d) => sum + this.game.workshopIncome(d.id), 0), planks = sold * r.plankPrice;
+    const write = (id: GroupId, shown: boolean, max: string, use: number | null, now: string, gives = '') => {
+      const g = this.groups[id];
+      setHidden(g.root, !shown);
+      if (!shown) return;
+      setText(g.total, max); setText(g.now, now); setText(g.gives, gives);
+      setHidden(g.gives, !gives);
+      setHidden(g.bar.parentElement!, use === null);
+      if (use !== null) setVar(g.bar, '--k', String(Math.round(Math.min(1, use) * 100) / 100));
+      setClass(g.root, 'slow', id === slow);
+    };
+    const now = (v: number, max: number) => `En ce moment : ${n(v)}/s (${formatShare(Math.min(1, v / max))})`;
+    write('bois', true, r.wood > 0 ? `max ${n(r.wood)} bois/s` : '', r.wood > 0 ? cut / r.wood : null,
+      r.wood <= 0 ? 'Embauchez pour couper sans toucher les arbres.' : cut > r.wood * 1.03 ? `En ce moment : ${n(cut)}/s avec vos coups` : now(cut, r.wood));
+    write('planches', this.revealed('scierie'), `max ${n(r.sawPower)} bois/s`, sawn / r.sawPower, now(sawn, r.sawPower),
+      `Donne ${n(sawn * r.plankYield)} planches/s (${formatRatio(r.plankYield)} par bois)`);
+    write('vente', this.revealed('camion'), `max ${n(r.sellPower)} planches/s`, sold / r.sellPower, now(sold, r.sellPower),
+      `Donne ${n(planks)} pièces/s (${formatRatio(r.plankPrice)} par planche)`);
+    write('ateliers', true, shops > 0 ? `+${n(shops)} pièces/s` : '', null, 'Des pièces en plus, sans jamais ralentir la chaîne.');
+
+    const c = this.gains, total = planks + shops;
     setHidden(c.root, slow === null);
     if (!slow) return;
-    const extra = sawn * r.residue + r.passive, n = formatRate, x = formatRatio;
-    // Un calcul trop long se coupe devant le signe égal, jamais au milieu d'un nombre.
-    const sum = (left: string, right: string) => `${left.replaceAll(' ', '\u00a0')} =\u00a0${right.replaceAll(' ', '\u00a0')}`;
-    setText(c.lines.bois, `${n(r.wood)} bois`);
-    setText(c.lines.planches, sum(`${n(sawn)} bois × ${x(r.plankYield)}`, `${n(sawn * r.plankYield)} planches`));
-    setText(c.lines.vente, sum(`${n(sold)} planches × ${x(r.salePrice)}`, `${n(sold * r.salePrice)} pièces`));
-    setText(c.lines.ateliers, `+${n(extra)} pièces`);
-    for (const k of ['bois', 'planches', 'vente'] as const) setClass(c.lines[k].parentElement!, 'slow', k === slow);
-    setHidden(c.lines.planches.parentElement!, !s.operators.scierie);
-    setHidden(c.lines.vente.parentElement!, !s.operators.camion);
-    setHidden(c.lines.ateliers.parentElement!, extra < 0.1);
-    setText(c.tip, slow === 'bois' ? `Le bois manque : la scierie pourrait en scier ${n(r.saw)}. Embauchez.`
-      : slow === 'planches' ? (s.operators.scierie ? 'Le bois attend : améliorez la scierie.' : 'La scie attend un opérateur pour tourner sans vous.')
-        : s.operators.camion ? 'Les planches attendent : ajoutez un camion.' : 'Le camion attend un opérateur pour partir sans vous.');
+    setText(c.total, `${n(total)} pièces/s`);
+    setText(c.detail, shops > 0 ? `${n(planks)} des planches, ${n(shops)} des ateliers` : '');
+    setText(c.tip, slow === 'bois' ? `La récolte freine : la scierie pourrait scier ${n(r.saw)} bois/s. Embauchez.`
+      : slow === 'planches' ? (s.operators.scierie ? 'La transformation freine : améliorez la scierie.' : 'La scie attend un opérateur pour tourner sans vous.')
+        : s.operators.camion ? 'Le transport freine : ajoutez un camion.' : 'Le camion attend un opérateur pour partir sans vous.');
   }
 
   private updateTools(): void {

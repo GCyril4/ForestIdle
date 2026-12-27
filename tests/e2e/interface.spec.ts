@@ -14,7 +14,7 @@ const faults = (page: Page) => page.evaluate(() => {
     if (w < 48 || h < 48) out.push(`${name} : ${w} x ${h}`);
     if (r.left < -1 || r.right > innerWidth + 1) out.push(`${name} déborde`);
   }
-  for (const el of scope.querySelectorAll<HTMLElement>('.name strong, .line, .sub, .cost, .hire, .tag, .callout span, .flows span, .toast, .goal, .coins')) {
+  for (const el of scope.querySelectorAll<HTMLElement>('.name strong, .line, .sub, .cost, .hire, .tag, .callout span, .group-top strong, .group-top b, .toast, .goal, .coins')) {
     if (el.checkVisibility({ visibilityProperty: true }) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') out.push(`texte coupé : ${el.textContent}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) out.push('la page défile de côté');

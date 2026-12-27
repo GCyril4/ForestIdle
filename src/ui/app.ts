@@ -84,7 +84,7 @@ export class App {
     this.installButton.addEventListener('click', () => this.install());
 
     const hud = h('header', { class: 'hud' },
-      h('button', { class: 'coins', type: 'button', id: 'coins', title: 'D\'où viennent vos pièces', click: () => { this.openTab('equipe'); this.shop.revealChain(); } }, icon('coin'), this.coins, this.income),
+      h('button', { class: 'coins', type: 'button', id: 'coins', title: 'D\'où viennent vos pièces', click: () => { this.openTab('equipe'); this.shop.revealGains(); } }, icon('coin'), this.coins, this.income),
       h('div', { class: 'hud-buttons' }, this.installButton, this.muteButton, h('button', { class: 'round', type: 'button', id: 'settings', 'aria-label': 'Réglages', title: 'Réglages', click: () => this.settings() }, icon('gear'))));
 
     const nav = h('nav', { class: 'tabs', 'aria-label': 'Boutique' });

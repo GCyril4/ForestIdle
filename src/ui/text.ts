@@ -45,7 +45,7 @@ export function workshopText(d: WorkshopDef, level: number): string {
   }
 }
 
-export const STAGE_UNIT = { bois: 'bois/s', planches: 'bois sciés/s', vente: 'planches/s' } as const;
+export const STAGE_UNIT = { bois: 'bois/s', planches: 'bois/s', vente: 'planches/s' } as const;
 
 export function goalValue(stat: StatKey, value: number): string {
   return stat === 'playSeconds' ? formatDuration(value) : formatTidy(value);
