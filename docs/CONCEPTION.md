@@ -14,11 +14,15 @@ on vend, on améliore, puis on replante une nouvelle forêt plus généreuse.
 La chaîne bois > planches > pièces a trois débits. Le plus lent limite le revenu :
 c'est la décision principale du joueur, et l'interface désigne le maillon à renforcer.
 
+Entre deux étapes, un stock limité : le parc à bois et le dépôt de planches. Plein, il bloque
+l'étape d'avant. On l'agrandit pour avoir plus de place et accélérer la machine qu'il alimente.
+
 ## Contenu
 | Élément | Détail |
 |---|---|
 | Haches | 7 niveaux |
 | Équipe | apprenti, bûcheron, tracteur, abatteuse (bois) ; scierie (planches) ; camion (vente) |
+| Stocks | parc à bois et dépôt de planches, niveaux illimités |
 | Paliers | production x2 à 10, 25, 50, 75, 100... unités |
 | Améliorations | plus de 30, chacune ajoute un objet visible dans le décor |
 | Zones | clairière de départ + 4 à débloquer, chacune avec son essence |
@@ -32,14 +36,17 @@ c'est la décision principale du joueur, et l'interface désigne le maillon à r
 Premier achat < 30 s, premier ouvrier < 3 min, premier prestige entre 45 et 60 min.
 
 ## Écran
-- **Mobile 360x800** : ressources en haut, scène au centre, gros boutons Scier et Vendre
-  puis onglets en bas. Les panneaux montent du bas et laissent la scène visible.
+- **Mobile 360x800** : pièces en haut, scène au centre, jauges de stock sur les gros boutons
+  Scier et Vendre, puis onglets en bas. Les panneaux montent du bas et laissent la scène visible.
 - **Desktop** : scène large à gauche, panneau permanent à droite.
 
 ## Monde
 Un bloc de terrain carré posé comme un diorama, vu en isométrique. Le camp est au centre,
 les 4 zones autour, la forêt sauvage remplit le reste. Une zone verrouillée est couverte de
 forêt dense qui s'écarte au déblocage.
+
+Devant la scierie, une chaîne animée relie les deux stocks : tas de bois, tapis, machine à lame,
+tapis, tas de planches. Elle avance, ralentit ou se bloque comme la partie.
 
 ## Architecture
 ```

@@ -80,7 +80,7 @@ Joueur simulé, profil normal, 8 parties :
 | Premier ouvrier | moins de 3 min | 32 à 40 s |
 | Premier prestige | 45 à 60 min | 47 à 56 min |
 
-Un joueur très actif l'atteint vers 40 min, un joueur tranquille vers 1 h 10.
+Un joueur très actif l'atteint vers 38 min, un joueur tranquille vers 1 h 08.
 
 ## Pas fait ou pas testé
 - **Aucun vrai téléphone.** Tout a été vérifié dans des navigateurs de bureau qui simulent un téléphone. L'installation réelle, les vibrations, les encoches et le bouton Retour d'Android restent à essayer.
