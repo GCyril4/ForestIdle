@@ -13,7 +13,9 @@ Choix faits sans question posée, avec leur raison.
 - **La scie à bras et le premier camion sont là dès le début.** Un poste vide ne s'expliquerait pas. La scierie part donc du niveau 1, et chaque achat l'améliore.
 - **Une ancienne partie garde son automatisation** : qui avait une scierie ou un camion reçoit l'opérateur correspondant.
 - **Le premier objectif paie le premier apprenti.** On l'embauche avant même de scier, et la suite se fait à deux.
-- **La carte « Chaque seconde » écrit les calculs en entier** : « 9,78 M bois × 1,75 = 17,1 M planches », puis « 17,1 M planches × 19,8 = 339 M pièces ». L'ancienne carte alignait trois nombres sans unité, et la capacité des camions passait pour leur débit. Toucher ses pièces ouvre cette carte.
+- **L'équipe est rangée par étape : Récolte, Transformation, Transport, puis Ateliers.** L'en-tête de chaque groupe donne le maximum cumulé, ce qui passe vraiment et la part utilisée. Il se replie : les quatre totaux tiennent alors sur un écran.
+- **Deux groupes voisins partagent une unité** : la récolte et la scierie se comparent en bois, la scierie et les camions en planches. Le groupe qui freine est cerclé d'orange. La carte « Vos gains » additionne les planches vendues et les ateliers, sans compter deux fois. Toucher ses pièces y mène.
+- **Chaque ligne dit ce qu'elle apporte** : son total, sa part de la récolte, et ce que donne une unité de plus.
 - **Maintenir le doigt coupe en continu** (3 coups/s), un peu moins vite que des touches répétées. Cela évite la fatigue sans supprimer l'intérêt de taper.
 - **Toucher une pousse l'arrose** et accélère sa repousse. La pépinière améliore la repousse de toute la forêt.
 - **7 haches, 6 producteurs, 37 améliorations, 5 essences, 5 zones** (la clairière et 4 à débloquer), 6 ateliers, 31 objectifs, 46 succès, 7 atouts permanents.
