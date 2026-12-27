@@ -89,7 +89,7 @@ test('attraper un bonus', async ({ page }) => {
 test('replanter une nouvelle forêt donne un bonus permanent', async ({ page }) => {
   await open(page);
   await rich(page);
-  await page.evaluate(() => { const { game } = window.clairbois; game.state.run.coins = 9e10; game.invalidate(); });
+  await page.evaluate(() => { const { game } = window.clairbois; game.state.run.coins = 9e11; game.invalidate(); });
   await page.locator('[data-tab="foret"]').click();
   await page.getByRole('button', { name: 'Planter une nouvelle forêt' }).click();
   await page.getByRole('button', { name: 'Replanter' }).click();

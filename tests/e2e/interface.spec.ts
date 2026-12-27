@@ -25,7 +25,7 @@ test('zones tactiles de 48 px et aucun débordement, dans tous les panneaux', as
   await open(page);
   expect(await faults(page), 'début de partie').toEqual([]);
   await rich(page);
-  await page.evaluate(() => { const { game } = window.clairbois; game.state.coins = 8.88e11; game.state.seeds = game.state.seedsTotal = 240; game.state.run.coins = 9e10; game.invalidate(); });
+  await page.evaluate(() => { const { game } = window.clairbois; game.state.coins = 8.88e11; game.state.seeds = game.state.seedsTotal = 240; game.state.run.coins = 9e11; game.invalidate(); });
   for (const tab of ['equipe', 'outils', 'foret', 'succes']) {
     const button = page.locator(`[data-tab="${tab}"]`);
     if (!(await button.getAttribute('class'))!.includes('on')) await button.click();
