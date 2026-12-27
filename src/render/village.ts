@@ -2,11 +2,12 @@ import { BufferGeometry, Matrix4, Mesh, Object3D, Quaternion, Vector3, Euler } f
 import { UPGRADES, WORKSHOPS, type StorageId, type WorkshopId } from '../config/balance';
 import { isMet, sawmillStage, workshopDef } from '../core/economy';
 import type { GameState } from '../core/state';
+import { biome, snowCap } from './biome';
 import { Model } from './geo';
-import { BRIDGE, CAMP, FEEDS, GATEWAY, groundHeight, LINE, LINE_Z, PLAZA, SECOND_MILL, SHOPS, SIGNS, TURN, type Spot, type StreetId } from './layout';
+import { BRIDGE, CAMP, FEEDS, GATEWAY, groundHeight, KILN, LINE, LINE_Z, PLAZA, SECOND_MILL, SHOPS, SIGNS, TURN, type Spot, type StreetId } from './layout';
 import { solid } from './material';
 import { bridge, cabin, garage, lockedSign, nursery, sawBlade, sawmill, secondMill, tent } from './models/buildings';
-import { belt, BELT_Y, BENCH_Y, frameSaw, longSaw, rack, rackTier, rollers, sawBench, sawFrame, sawMachine, beltLog } from './models/line';
+import { belt, BELT_Y, BENCH_Y, frameSaw, kiln, kilnTier, longSaw, rack, rackTier, rollers, sawBench, sawFrame, sawMachine, beltLog } from './models/line';
 import { millSails, PROPS, waterWheel } from './models/props';
 import { gateway, plaza, plot, street, yard, type Surface } from './models/streets';
 import { workshop, workshopTier } from './models/workshops';
@@ -25,6 +26,8 @@ export const PROP_PLACES: Record<string, Place | Place[]> = {
   pierre: { x: 0.75, z: 4.75 }, cible: { x: 0.3, z: 7.6 }, elan: { x: 2.5, z: 4.8 }, enclume: { x: -2.3, z: 7.0 }, gants: { x: -4.9, z: 4.45 }, feu: { x: -4.2, z: 5.75 }, totem: { x: 6.6, z: 0.85, r: 1 },
   // Ruelle des maisons.
   ecole: { x: -11.5, z: -8.7, r: 1.9 }, cantine: { x: -8.2, z: -9.2, r: 1.4 }, chemises: { x: -5.5, z: -9.5 }, tronconneuses: { x: -3.2, z: -9.2 }, bottes: { x: -1.75, z: -9.7 },
+  // Ce qui chauffe le séchoir.
+  poele: { x: -2.75, z: -0.14 }, soufflerie: { x: -0.72, z: -4.75 }, chaudiere: { x: -4.35, z: -7.75, r: 1.1 },
   // Autour de la scierie.
   lame: { x: -4.2, z: -0.15 }, roue: { x: -12.05, z: -4.07 }, vapeur: { x: -10.5, z: -6.2, r: 1.4 }, treuil: { x: -9.6, z: 12.4, ry: 2.5 }, remorque: { x: -4.7, z: 10.5, r: 1.5 },
   sechoir: { x: 7.0, z: -7.0, r: 1.3 }, four: { x: 5.9, z: -8.6, r: 1.1 }, quai: { x: 1.6, z: -2.85 },
@@ -75,6 +78,7 @@ export function geometry(key: string): BufferGeometry {
   else if (kind === 'nursery') g = nursery(Number(arg));
   else if (kind === 'machine') g = arg === '2' ? frameSaw() : sawMachine(Number(arg));
   else if (kind === 'mill') g = millPortrait(Number(arg));
+  else if (kind === 'kiln') g = kiln(Number(arg));
   else if (kind === 'workshop') g = workshop(arg as WorkshopId, Number(tier ?? 1));
   else if (kind === 'rack') g = rack(arg as StorageId, Number(tier));
   else if (kind === 'chemin') g = street(arg as StreetId, tier as Surface);
@@ -85,6 +89,23 @@ export function geometry(key: string): BufferGeometry {
   else g = GEO[kind]!();
   cache.set(key, g);
   return g;
+}
+
+/** Ce qui touche le sol ou bouge n'attrape pas la neige. */
+const BARE = new Set(['chemin', 'rond', 'dalle', 'terrain', 'feed', 'machine', 'sawBench', 'beltIn', 'beltOut', 'rollIn', 'rollOut', 'rack', 'nursery']);
+const dressedCache = new Map<string, BufferGeometry>();
+/** Le modèle tel que le continent l'habille. */
+function dressed(key: string): BufferGeometry {
+  if (!biome.snow || BARE.has(key.split(':')[0]!)) return geometry(key);
+  let g = dressedCache.get(key);
+  if (!g) dressedCache.set(key, (g = snowCap(geometry(key))));
+  return g;
+}
+/** Oublie les modèles qui dépendent du continent : chemins, tapis et toits enneigés. */
+export function forgetGeometry(): void {
+  for (const g of dressedCache.values()) g.dispose();
+  dressedCache.clear();
+  for (const [key, g] of cache) if (/^(chemin|rond|belt|roll)/.test(key)) { g.dispose(); cache.delete(key); }
 }
 
 /** Portrait d'une allure de la scierie, pour la boutique : le bâtiment et sa scie, côte à côte. */
@@ -111,10 +132,10 @@ function millPortrait(stage: number): BufferGeometry {
 const placesOf = (p: Place | Place[]): Place[] => (Array.isArray(p) ? p : [p]);
 
 /** Zones à garder sans arbres ni herbes. */
-export const BLOCKERS: (Spot & { r: number })[] = [
+export const blockers = (): (Spot & { r: number })[] => [
   ...Object.values(PROP_PLACES).flatMap(placesOf).map((p) => ({ x: p.x, z: p.z, r: (p.r ?? 0.8) + 0.5 })),
   ...HOUSES.map((h) => ({ x: h.place.x, z: h.place.z, r: (h.place.r ?? 1.5) + 0.3 })),
-  { ...CAMP.sawmill, r: 3.6 }, { ...SECOND_MILL, r: 2 }, { ...CAMP.logPile, r: 2 }, { ...CAMP.plankPile, r: 1.8 }, { x: LINE.machine, z: LINE.z + 0.7, r: 2.4 }, { x: LINE.inFrom + 1, z: LINE.z + 0.7, r: 2.2 }, { ...CAMP.nursery, r: 2.2 }, { ...GATEWAY, r: 3 }, ...Object.values(SIGNS).map((s) => ({ ...s, r: 0.9 })),
+  { ...CAMP.sawmill, r: 3.6 }, { ...SECOND_MILL, r: 2 }, { ...CAMP.logPile, r: 2 }, { ...CAMP.plankPile, r: 1.8 }, { x: LINE.machine, z: LINE.z + 0.7, r: 2.4 }, { x: LINE.inFrom + 1, z: LINE.z + 0.7, r: 2.2 }, { ...KILN.at, r: 1.8 }, { ...CAMP.nursery, r: 2.2 }, { ...GATEWAY, r: 3 }, ...Object.values(SIGNS).map((s) => ({ ...s, r: 0.9 })),
   ...Object.values(SHOPS).map((s) => ({ ...s, r: 1.7 })),
 ];
 
@@ -129,7 +150,7 @@ const matrixOf = (i: Item, k = 1): Matrix4 => new Matrix4().compose(pos.set(i.x,
 export function feedsOf(s: GameState): { shop: WorkshopId; from: Spot; length: number }[] {
   const twin = sawmillStage(s.producers.scierie) >= 5;
   // Le tapis des jouets prolonge celui des nichoirs, même si celui-ci n'est pas encore ouvert.
-  return FEEDS.filter((f) => s.workshops[f.shop] > 0 || (f.shop === 'nichoirs' && s.workshops.jouets > 0)).map((f) => {
+  return FEEDS.filter((f) => (!f.open || s.continent !== 'enneige') && s.workshops[f.shop] > 0 || (f.shop === 'nichoirs' && s.workshops.jouets > 0)).map((f) => {
     const back = f.to.z < f.from.z, z = twin && f.twin !== undefined ? f.twin : f.from.z;
     return { shop: f.shop, from: { x: f.from.x, z: back ? f.to.z : z }, length: Math.round(Math.abs(f.to.z - z) * 100) / 100 };
   });
@@ -145,6 +166,8 @@ export class Village {
   private wheel: Mesh; private sails: Mesh;
   private smokeTimer = 0;
   private state: GameState | null = null;
+  /** Le séchoir chauffe. */
+  baking = false;
 
   constructor(private particles: Particles) {
     this.batch.castShadow = this.batch.receiveShadow = true;
@@ -170,7 +193,9 @@ export class Village {
     still('dalle', `dalle:${stage >= 3 ? 3 : 1}`);
     add('pont-couvert', 'gateway', GATEWAY.x, GATEWAY.z, 0, 1, 0);
     if (s.zones.includes('sequoias')) add('pont', 'bridge', BRIDGE.x, BRIDGE.z, 0, 1, 0);
-    for (const id of ['bois', 'planches'] as const) { const at = id === 'bois' ? CAMP.logPile : CAMP.plankPile; add(`stock-${id}`, `rack:${id}:${rackTier(stage)}`, at.x, at.z); }
+    const dries = s.continent === 'enneige';
+    if (dries) add('etuve', `kiln:${kilnTier(s.producers.etuve)}`, KILN.at.x, KILN.at.z);
+    for (const id of ['bois', 'humides', 'planches'] as const) { if (id === 'humides' && !dries) continue; const at = id === 'bois' ? CAMP.logPile : id === 'humides' ? KILN.wet : CAMP.plankPile; add(`stock-${id}`, `rack:${id}:${rackTier(stage)}`, at.x, at.z); }
     add('scierie', `sawmill:${Math.min(4, stage)}`, CAMP.sawmill.x, CAMP.sawmill.z);
     if (stage < 2) add('machine', 'sawBench', LINE.machine, LINE.z);
     else LINE_Z.slice(0, stage >= 5 ? 2 : 1).forEach((z, i) => {
@@ -225,7 +250,7 @@ export class Village {
   positionOf(key: string): Item | undefined { return this.items.get(key); }
 
   private pop(item: Item, from: number, delay: number): void {
-    const mesh = new Mesh(geometry(item.geo), solid);
+    const mesh = new Mesh(dressed(item.geo), solid);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.userData.from = from;
@@ -235,12 +260,15 @@ export class Village {
     if (from === 0) this.particles.dust(item.x, item.y, item.z, 7, 1.1);
   }
 
+  /** Libère le maillage commun. Les modèles, eux, resservent d'une scène à l'autre. */
+  dispose(): void { this.batch.geometry.dispose(); }
+
   private rebuild(): void {
     this.dirty = false;
     const moving = new Set(this.pops.map((p) => p.item.key));
     const model = new Model();
     let any = false;
-    for (const item of this.items.values()) if (!moving.has(item.key)) { model.merge(geometry(item.geo), matrixOf(item)); any = true; }
+    for (const item of this.items.values()) if (!moving.has(item.key)) { model.merge(dressed(item.geo), matrixOf(item)); any = true; }
     this.batch.geometry.dispose();
     if (any) this.batch.geometry = model.build();
     this.batch.visible = any;
@@ -282,6 +310,8 @@ export class Village {
     for (const k of ['case1', 'case2', 'case3', 'case4', 'case5', 'case6']) puff(k, 0.55, 2.4, -0.38, 0.22);
     if (sawmillStage(s.producers.scierie) >= 4) puff('scierie', -1.8, 3.9, -0.75, 0.6, true);
     puff('scierie2', -0.55, 3.9, -0.6, 0.45, true);
+    if (this.baking) puff('etuve', 0.22, 2.35, -0.28, 0.75);
+    if (this.baking) puff('chaudiere0', -0.45, 2.5, 0, 0.5, true);
     puff('vapeur0', -0.45, 2.9, 0, 0.9);
     puff('four0', 0, 1.9, -0.2, 0.6, true);
     puff('feu0', 0, 0.8, 0, 0.5);

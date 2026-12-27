@@ -182,6 +182,20 @@ export const PROPS: Record<string, () => BufferGeometry> = {
     for (let i = 0; i < 8; i++) m.box(0.44, 0.05, 0.06, C.wood, { y: 0.25 + i * 0.32, z: 0.6 });
     return m.cone(1.12, 0.75, C.roofRed, { y: 3.9, n: 4, ry: Math.PI / 4 }).build();
   },
+  // Terres enneigées : ce qui chauffe le séchoir.
+  poele: () => new Model().box(0.7, 0.07, 0.6, C.stoneDark, {}).cyl(0.24, 0.28, 0.62, C.metalDark, { y: 0.14, n: 8 }).cyl(0.29, 0.29, 0.06, C.black, { y: 0.75, n: 8 }).cyl(0.07, 0.07, 0.72, C.black, { y: 0.8, z: -0.08, n: 7 }).cyl(0.12, 0.12, 0.05, C.black, { y: 1.5, z: -0.08, n: 7 })
+    .box(0.24, 0.24, 0.06, C.flame, { y: 0.3, z: 0.25, glow: 1.6 }).box(0.03, 0.26, 0.03, C.black, { y: 0.29, z: 0.29 }).log(0.07, 0.4, C.bark, C.woodCut, { x: 0.42, y: 0.1, z: 0.2, ry: 0.5 }).log(0.07, 0.4, C.bark, C.woodCut, { x: 0.44, y: 0.22, z: 0.18, ry: 0.7 }).build(),
+  soufflerie: () => {
+    const m = new Model().box(0.9, 0.14, 0.7, C.woodDark, {}).cyl(0.42, 0.42, 0.34, C.blue, { y: 0.58, z: -0.17, rx: Math.PI / 2, n: 12 }).cyl(0.35, 0.35, 0.36, C.black, { y: 0.58, z: -0.17, rx: Math.PI / 2, n: 12 });
+    for (let i = 0; i < 4; i++) m.box(0.12, 0.3, 0.05, C.cream, { x: Math.sin((i * Math.PI) / 2) * 0.17, y: 0.44 + Math.cos((i * Math.PI) / 2) * 0.17, z: 0.17, rz: (-i * Math.PI) / 2 });
+    return m.cyl(0.08, 0.08, 0.08, C.gold, { y: 0.58, z: 0.16, rx: Math.PI / 2, n: 8 }).cyl(0.15, 0.15, 0.7, C.metal, { x: 0.3, y: 0.86, z: 0, rz: -1.2, n: 8 }).build();
+  },
+  chaudiere: () => {
+    const m = new Model().box(1.9, 0.12, 1.3, C.stoneDark, {}).cyl(0.52, 0.52, 1.5, C.metalDark, { x: 0.75, y: 0.72, rz: Math.PI / 2, n: 12 });
+    for (const x of [-0.55, 0, 0.55]) m.cyl(0.55, 0.55, 0.07, C.gold, { x: x + 0.035, y: 0.72, rz: Math.PI / 2, n: 12 });
+    return m.cyl(0.4, 0.4, 0.06, C.red, { x: 0.81, y: 0.72, rz: Math.PI / 2, n: 10 }).cyl(0.2, 0.26, 1.2, 0xb5654a, { x: -0.45, y: 1.15, n: 8, vary: 0.08 }).cyl(0.26, 0.26, 0.1, C.stoneDark, { x: -0.45, y: 2.3, n: 8 })
+      .cyl(0.1, 0.1, 0.5, C.metal, { x: 0.3, y: 1.2, n: 7 }).box(0.5, 0.4, 0.08, C.black, { y: 0.4, z: 0.5 }).box(0.36, 0.26, 0.06, C.flame, { y: 0.47, z: 0.54, glow: 1.6 }).build();
+  },
   lanternes: () => new Model()
     .cyl(0.05, 0.07, 1.5, C.metalDark, { n: 6 }).cyl(0.14, 0.18, 0.12, C.stoneDark, { n: 6 }).box(0.24, 0.3, 0.24, C.lamp, { y: 1.5, glow: 1.0, vary: 0 }).cone(0.24, 0.2, C.metalDark, { y: 1.8, n: 4, ry: Math.PI / 4 }).build(),
   gardien: () => new Model()

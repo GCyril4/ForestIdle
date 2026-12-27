@@ -1,8 +1,8 @@
 import { Box3, type BufferGeometry, Color, DirectionalLight, HemisphereLight, MathUtils, Mesh, OrthographicCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderTarget, type WebGLRenderer } from 'three';
-import type { ProducerId, SpeciesId, StationId, ZoneId } from '../config/balance';
-import { zoneDef } from '../core/economy';
+import type { ContinentId, ProducerId, SpeciesId, StationId } from '../config/balance';
 import { Model } from './geo';
 import { shared, solid } from './material';
+import { island } from './models/islands';
 import { armsModel, apprenticeBody, HIP, legModel, lumberjackBody, operatorBody, SHOULDER } from './models/people';
 import { axeModel, balloon, goldenMushroom, goldenSquirrel, millSails, seedModel, waterWheel } from './models/props';
 import { TREE_MODELS } from './models/trees';
@@ -28,6 +28,7 @@ const PRODUCER: Record<ProducerId, () => BufferGeometry> = {
   apprenti: () => person(apprenticeBody()),
   bucheron: () => person(lumberjackBody()),
   scierie: () => geometry('mill:1'),
+  etuve: () => geometry('kiln:1'),
   tracteur: () => vehicle(tractor, [logLoad()]),
   camion: () => vehicle(truck, [plankLoad()]),
   abatteuse: () => vehicle(harvester, [harvesterArm(), at(0, 1.1, 1.05)]),
@@ -38,14 +39,15 @@ function build(key: string): BufferGeometry {
   if (kind === 'producer') return PRODUCER[id as ProducerId]();
   if (kind === 'operator') return operatorBody(id as StationId);
   if (kind === 'axe') return axeModel(Number(id));
-  if (kind === 'tree') return TREE_MODELS[zoneDef(id as ZoneId).species as SpeciesId]();
+  if (kind === 'tree') return TREE_MODELS[id as SpeciesId]();
+  if (kind === 'island') return island(id as ContinentId);
   if (kind === 'seed') return seedModel();
   if (kind === 'bonus') return id === 'ecureuil' ? goldenSquirrel() : id === 'champignon' ? goldenMushroom() : balloon();
   if (key === 'prop:eolienne') return new Model().merge(geometry(key)).merge(millSails(), at(0, 2.5, 1)).build();
   if (key === 'prop:roue') return waterWheel();
   return geometry(key);
 }
-const ANGLE: Record<string, number> = { producer: 0.5, operator: 0.5, axe: 0.55, tree: 0.7, 'producer:tracteur': 0.95, 'producer:camion': 0.35, 'producer:abatteuse': 0.3, workshop: 0, mill: 0.1, 'prop:roue': 0.35 };
+const ANGLE: Record<string, number> = { producer: 0.5, operator: 0.5, axe: 0.55, tree: 0.7, 'producer:tracteur': 0.95, 'producer:camion': 0.35, 'producer:abatteuse': 0.3, workshop: 0, mill: 0.1, kiln: 0.1, 'producer:etuve': 0.1, island: 0, 'prop:roue': 0.35 };
 
 /**
  * Vignettes de la boutique : rendues à partir des vrais modèles du jeu,
@@ -94,8 +96,9 @@ export class Thumbs {
   }
 
   private render(key: string): string {
-    const r = this.renderer, size = this.size;
-    this.target ??= new WebGLRenderTarget(size, size, { samples: 4 });
+    // Les îles de la carte s'affichent en grand.
+    const r = this.renderer, size = key.startsWith('island') ? this.size * 2.5 : this.size;
+    if (this.target?.width !== size) { this.target?.dispose(); this.target = new WebGLRenderTarget(size, size, { samples: 4 }); }
     this.target.texture.colorSpace = SRGBColorSpace;
     const g = build(key);
     if (this.mesh) this.scene.remove(this.mesh);

@@ -1,14 +1,13 @@
 import { BufferAttribute, BufferGeometry } from 'three';
+import { biome } from '../biome';
 import { Model } from '../geo';
 import { distanceTo, groundHeight, RIVER, STREETS, YARD, type Spot, type StreetId } from '../layout';
 import { C } from '../palette';
 
 /** Terre battue, ou pavés une fois la route empierrée. */
 export type Surface = 'terre' | 'pave';
-const COLORS: Record<Surface, { edge: number; top: number; alt: number }> = {
-  terre: { edge: 0xa97d4d, top: 0xd9b27a, alt: 0xd2a96f },
-  pave: { edge: 0x7d7a78, top: 0xb4aea6, alt: 0xaaa49c },
-};
+const PAVED = { edge: 0x7d7a78, top: 0xb4aea6, alt: 0xaaa49c };
+const colorsOf = (surface: Surface) => (surface === 'terre' ? biome.path : PAVED);
 /** Longueur d'un tronçon : assez court pour suivre les virages, assez long pour rester à facettes. */
 const STEP = 0.62;
 
@@ -61,7 +60,7 @@ function band(m: Model, line: readonly Spot[], from: number, to: number, lift: n
 }
 
 export function street(id: StreetId, surface: Surface): BufferGeometry {
-  const m = new Model(), def = STREETS[id], c = COLORS[surface], line = smoothLine(def.points, def.turn ?? 0), w = def.width / 2;
+  const m = new Model(), def = STREETS[id], c = colorsOf(surface), line = smoothLine(def.points, def.turn ?? 0), w = def.width / 2;
   // Les grandes voies passent par-dessus les sentiers qui les rejoignent.
   const lift = id === 'rue' ? 0.03 : id === 'sapiniere' ? 0.015 : 0;
   // Sur la rivière, le pont prend le relais.
@@ -75,7 +74,7 @@ export function street(id: StreetId, surface: Surface): BufferGeometry {
   }
   if (id === 'rue') {
     // Deux voies : une ligne pointillée sur les pavés, un ruban d'herbe usée sur la terre.
-    band(m, line, -0.055, 0.055, 0.04 + lift, surface === 'pave' ? C.cream : 0xb98e58, (i) => i > 3 && (surface === 'pave' ? i % 3 !== 0 : i % 4 !== 1), 0.03);
+    band(m, line, -0.055, 0.055, 0.04 + lift, surface === 'pave' ? C.cream : biome.path.line, (i) => i > 3 && (surface === 'pave' ? i % 3 !== 0 : i % 4 !== 1), 0.03);
     if (surface === 'pave') for (const s of [-1, 1]) band(m, line, s * (w - 0.02) - 0.07, s * (w - 0.02) + 0.07, 0.075 + lift, C.stone, (i) => i > 2, 0.1);
   } else if (def.width > 1) {
     // Bordure de pierres espacées : on lit le trajet de loin.
@@ -91,7 +90,7 @@ export function street(id: StreetId, surface: Surface): BufferGeometry {
 
 /** Rond-point : placette de la rue ou demi-tour des tracteurs. */
 export function plaza(radius: number, surface: Surface): BufferGeometry {
-  const m = new Model(), c = COLORS[surface], n = 20;
+  const m = new Model(), c = colorsOf(surface), n = 20;
   const disc = (r0: number, r1: number, y: number, color: number, keep: (i: number) => boolean) => {
     const data: number[] = [];
     for (let i = 0; i < n; i++) {

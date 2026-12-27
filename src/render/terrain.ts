@@ -1,20 +1,12 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 import type { ZoneId } from '../config/balance';
+import { biome } from './biome';
 import { Model, seeded } from './geo';
 import { CORNER, distanceTo, edgeOf, groundHeight, HALF, RIVER, zoneAt, type StreetId } from './layout';
 import { shared, solid } from './material';
 import { C } from './palette';
 
 const CELLS = 60;
-
-/** Couleurs du sol propres à chaque zone. */
-const ZONE_GRASS: Record<ZoneId, [number, number]> = {
-  clairiere: [0x97c65f, 0x9fcb64],
-  sapiniere: [0x74ae6b, 0x86bd74],
-  chenaie: [0x9dbb50, 0xb1c95c],
-  erabliere: [0xd6a14c, 0xe3b65b],
-  sequoias: [0xa88a57, 0x93994f],
-};
 
 /** Ramène un point du carré dans un carré aux coins arrondis. */
 function round(x: number, z: number): [number, number] {
@@ -78,7 +70,7 @@ export class Terrain {
 
   private skirt(edge: Vector3[]): BufferGeometry {
     const layers = [
-      { y: -0.35, out: 1.004, color: C.grassDark }, { y: -1.5, out: 0.992, color: C.soil }, { y: -2.9, out: 0.978, color: C.soilDark },
+      { y: -0.35, out: 1.004, color: biome.edge }, { y: -1.5, out: 0.992, color: C.soil }, { y: -2.9, out: 0.978, color: C.soilDark },
       { y: -4.6, out: 0.93, color: C.rock }, { y: -6.4, out: 0.8, color: 0x655c55 },
     ];
     const rnd = seeded(9);
@@ -145,7 +137,9 @@ export class Terrain {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     g.setAttribute('uv', new BufferAttribute(new Float32Array(along), 2));
-    const material = new MeshBasicMaterial({ color: C.water, side: DoubleSide });
+    const material = new MeshBasicMaterial({ color: biome.water, side: DoubleSide });
+    // Deux rivières, deux programmes : la couleur et la glace viennent du continent.
+    material.customProgramCacheKey = () => `eau${biome.ice}`;
     material.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, shared);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = uv;');
@@ -153,11 +147,12 @@ export class Terrain {
         .replace('#include <common>', '#include <common>\nvarying vec2 vFlow;\nuniform float uTime;\nuniform float uNight;')
         .replace('#include <color_fragment>', `#include <color_fragment>
 float side = abs(vFlow.y - 0.5) * 2.0;
-float f = vFlow.x - uTime * 1.1;
+float f = vFlow.x - uTime * ${biome.ice ? '0.5' : '1.1'};
 float ripple = sin(f * 2.6 + sin(vFlow.y * 9.0 + uTime) * 0.9);
 float streak = step(0.86, ripple) * step(side, 0.72);
 float bank = smoothstep(0.7, 0.98, side + 0.05 * sin(f * 3.0));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.94, 0.9), max(streak * 0.45, bank * 0.35));
+${biome.ice ? ICE : ''}
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.26, 0.36, 0.55), uNight);`);
     };
     return new Mesh(g, material);
@@ -173,22 +168,30 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.26, 0.36, 0.55), uNight);`);
       if (verge - 1.1 < d && (d > 0 || !unlocked.has(id))) { d = verge - 1.1; if (!unlocked.has(id)) id = 'clairiere'; }
       const r1 = noise(t.x, t.z, 1), r2 = noise(t.x, t.z, 2);
       const open = unlocked.has(id);
-      const [g1, g2] = ZONE_GRASS[id];
-      c.set(C.wild).lerp(mix.set(C.grassDark), r1 * 0.8);
+      const [g1, g2] = biome.zones[id];
+      c.set(biome.wild).lerp(mix.set(biome.wildDark), r1 * 0.8);
       if (open && d < 1.6) {
         const k = 1 - Math.max(0, Math.min(1, (d + 0.3 + (r2 - 0.5) * 1.2) / 1.6));
         c.lerp(mix.set(r1 > 0.5 ? g1 : g2), k);
       }
       const river = distanceTo(t, RIVER);
-      if (river < 1.9) c.lerp(mix.set(river < 1.45 ? C.sand : C.grassLight), 0.75);
+      if (river < 1.9) c.lerp(mix.set(river < 1.45 ? biome.bank : biome.verge), 0.75);
       if (t.y > 1.9 || t.slope < 0.74) c.set(C.stone).lerp(mix.set(C.stoneDark), r1);
-      if (t.y > 4.4 + r2) c.set(C.snow);
+      if (t.y > biome.white + r2 && t.slope > (biome.snow ? 0.5 : 0)) c.set(C.snow);
       c.offsetHSL(0, 0, (r2 - 0.5) * 0.028);
       for (let k = 0; k < 3; k++) attr.setXYZ(i * 3 + k, c.r, c.g, c.b);
     });
     attr.needsUpdate = true;
   }
 }
+
+/** Rives prises par la glace, et quelques plaques qui descendent le courant. */
+const ICE = `
+float shore = smoothstep(0.5, 0.56, side + 0.13 * sin(vFlow.x * 1.7) + 0.07 * sin(vFlow.x * 4.3 + 1.0));
+vec2 cell = vec2(f * 0.62, vFlow.y * 1.6), at = fract(cell) - 0.5;
+float seed = fract(sin(dot(floor(cell), vec2(12.99, 78.23))) * 43758.5);
+float plate = step(0.55, seed) * step(max(abs(at.x) * 1.1, abs(at.y) * 1.5) + 0.12 * sin(at.x * 9.0 + seed * 6.0), 0.3 + seed * 0.08);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.96, 0.99), max(shore, plate * 0.85));`;
 
 function noise(x: number, z: number, k: number): number {
   const n = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453;

@@ -1,4 +1,5 @@
-import { ZONES, type WorkshopId, type ZoneId } from '../config/balance';
+import { ZONES, type ContinentId, type WorkshopId, type ZoneId } from '../config/balance';
+import { biome, useBiome } from './biome';
 import { seeded } from './geo';
 import { uv } from './palette';
 
@@ -59,9 +60,10 @@ function edge(zone: ZoneId, n: number): Spot[] {
 }
 
 /** Chaîne de sciage, droite le long de x : tas de bois, tapis, machine, tapis, tas de planches. */
-export const LINE = {
-  z: -3, logs: -8.2, inFrom: -7.15, inTo: -4.6, machine: -3.95, outFrom: -3.3, outTo: -1.05, planks: 0.1,
-};
+export const LINE = { z: -3, logs: -8.2, inFrom: -7.15, inTo: -4.6, machine: -3.95, outFrom: -3.3, outTo: -1.05, planks: 0.1 };
+/** Avec un séchoir, la machine recule vers les bûches : les planches humides puis le four prennent sa place. */
+const WITH_KILN: typeof LINE = { ...LINE, inTo: -6.05, machine: -5.4, outFrom: -4.75, outTo: -4.2 }, WITHOUT_KILN = { ...LINE };
+export const KILN = { wet: p(-3.2, LINE.z), at: p(-1.5, LINE.z), length: 1.15 };
 /** Lignes de sciage, de la première à la seconde : elles partagent les deux tas. */
 export const LINE_Z = [LINE.z, LINE.z + 1.4] as const;
 /** Scierie, derrière la chaîne, et deuxième scierie à sa droite. */
@@ -72,11 +74,11 @@ export const SECOND_MILL = p(-2.4, LINE.z - 2.55);
 export const SHOPS: Record<WorkshopId, Spot> = {
   ecorce: p(-5.15, 1.2), granules: p(-2.6, 1.2), palettes: p(-0.05, 1.2), nichoirs: p(0.1, -6.1), jouets: p(0.1, -8.9), sirop: p(6.6, -4.6),
 };
-/** Petits tapis entre la chaîne et les ateliers. `twin` : départ quand la seconde ligne de sciage est là. */
-export interface Feed { shop: WorkshopId; from: Spot; to: Spot; twin?: number }
+/** Petits tapis entre la chaîne et les ateliers. `open` : seulement sans séchoir, qui occupe la place. `twin` : départ quand la seconde ligne de sciage est là. */
+export interface Feed { shop: WorkshopId; from: Spot; to: Spot; twin?: number; open?: boolean }
 export const FEEDS: readonly Feed[] = [
   { shop: 'ecorce', from: p(-5.45, LINE.z + 0.55), to: p(-5.45, 0.55), twin: LINE_Z[1] + 0.55 },
-  { shop: 'granules', from: p(-2.95, LINE.z + 0.55), to: p(-2.95, 0.5), twin: LINE_Z[1] + 0.55 },
+  { shop: 'granules', from: p(-2.95, LINE.z + 0.55), to: p(-2.95, 0.5), twin: LINE_Z[1] + 0.55, open: true },
   { shop: 'palettes', from: p(0, LINE.z + 0.85), to: p(0, 0.45) },
   { shop: 'nichoirs', from: p(1.58, -3.95), to: p(1.58, -6.1) },
   { shop: 'jouets', from: p(1.58, -6.1), to: p(1.58, -8.9) },
@@ -90,8 +92,15 @@ export const CAMP = {
   sawmill: MILL, logPile: p(LINE.logs, LINE.z), plankPile: p(LINE.planks, LINE.z),
   nursery: p(9.6, -3.3), truckStop: p(STREET_X - LANE, LINE.z + 0.45),
   /** Où se tient l'opérateur de chaque poste. Avec deux lignes de sciage, le scieur se met devant elles. */
-  sawOperator: [p(-1.95, LINE.z + 1.2), p(-2.05, -0.72)] as const, dockOperator: p(1.5, LINE.z + 1.5),
+  sawOperator: [p(-1.95, LINE.z + 1.2), p(-2.05, -0.72)] as [Spot, Spot], dockOperator: p(1.5, LINE.z + 1.5), kilnOperator: p(-1.45, LINE.z + 1.5),
 };
+/** Règle le plan et le décor sur un continent. À appeler avant de construire la scène, jamais pendant qu'elle est affichée. */
+export function useContinent(id: ContinentId): void {
+  useBiome(id);
+  const kiln = id === 'enneige';
+  Object.assign(LINE, kiln ? WITH_KILN : WITHOUT_KILN);
+  CAMP.sawOperator = kiln ? [p(-3.75, LINE.z + 1.5), p(-3.6, -0.72)] : [p(-1.95, LINE.z + 1.2), p(-2.05, -0.72)];
+}
 
 /** Sentier des bûcherons : de la cour à bois à la forêt. Les tracteurs ont leur propre piste, à côté. */
 const YARD_X = -7.0, PATH_Z = 3.5, WOODS_X = -0.7, TRACK_X = -8.9;
@@ -182,7 +191,7 @@ export function groundHeight(x: number, z: number): number {
     const k = Math.max(0, 1 - Math.hypot(u - pu, (v - pv) * 1.15) / r);
     return top * k * k * (3 - 2 * k) * (0.86 + 0.14 * wave(x * 2.3, z * 2.1));
   };
-  h += Math.max(peak(3.6, -29.5, 8.2, 7.4), peak(-6.4, -28.4, 6, 4.6), peak(10.5, -26.6, 5.2, 3));
+  h += Math.max(...biome.peaks.map((k) => peak(...k)));
   const r = distanceTo(s, RIVER);
   h = h * smooth(0.6, 3.2, r) - 0.62 * (1 - smooth(0.55, 1.6, r));
   return h;

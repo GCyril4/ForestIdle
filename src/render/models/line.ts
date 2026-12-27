@@ -44,6 +44,9 @@ export function pileTop(kind: StorageId, tier: number, n: number): number {
 export const pileLog = (): BufferGeometry => new Model().log(LOG_R, 1.7, C.bark, C.woodCut, { vary: 0.08 }).build();
 /** Une planche couvre la longueur (1,8) ou, tournée, la largeur du tas : même pièce dans les deux sens. */
 export const pilePlank = (): BufferGeometry => new Model().box(1.72, 0.095, 0.25, C.plank, { vary: 0.07 }).build();
+/** Planche encore gelée : plus sombre, givrée sur le dessus. */
+export const wetPlank = (): BufferGeometry => new Model().box(1.72, 0.08, 0.25, WET, { vary: 0.08 }).box(1.72, 0.015, 0.25, 0xd3e3ea, { y: 0.08, vary: 0.05 }).build();
+const WET = 0xb08a63;
 
 /** Taille des rangements selon l'allure de la scierie. */
 export const rackTier = (stage: number): number => Math.min(RACK_TIERS - 1, Math.max(0, stage - 1));
@@ -167,6 +170,35 @@ export function longSaw(): BufferGeometry {
   m.box(0.028, 0.15, 1.5, C.metal, { vary: 0.02 });
   for (let i = 0; i < 13; i++) m.box(0.03, 0.05, 0.05, C.white, { y: -0.035, z: -0.66 + i * 0.11, rx: Math.PI / 4 });
   for (const s of [-1, 1]) m.box(0.06, 0.34, 0.06, C.wood, { y: 0.04, z: s * 0.78 });
+  return m.build();
+}
+
+/** Allures du séchoir : cabane au poêle, four de brique, grand séchoir à deux cheminées. */
+export const kilnTier = (level: number): number => (level >= 50 ? 3 : level >= 10 ? 2 : 1);
+/** Bouche du séchoir : hauteur de passage des planches. */
+export const KILN_Y = 0.42;
+/** Le séchoir, le long de x : les planches entrent à gauche et ressortent à droite. */
+export function kiln(tier: number): BufferGeometry {
+  const m = new Model(), w = 1.16, d = tier >= 3 ? 1.7 : 1.45, h = tier === 1 ? 1.05 : tier === 2 ? 1.25 : 1.55, brick = 0xb5654a;
+  m.box(w + 0.14, 0.1, d + 0.14, C.stoneDark, {});
+  if (tier === 1) for (let i = 0; i < 6; i++) m.box(w, h / 6 - 0.012, d, i % 2 ? C.wood : C.woodLight, { y: 0.1 + (i * h) / 6 });
+  else {
+    m.box(w, h, d, brick, { y: 0.1, vary: 0.05 });
+    for (let i = 0; i < 5; i++) m.box(w + 0.02, 0.025, d + 0.02, 0xd79a7c, { y: 0.28 + (i * h) / 5.4 });
+    for (const x of [-1, 1]) for (const z of [-1, 1]) m.box(0.14, h, 0.14, C.stone, { x: x * (w / 2 - 0.03), y: 0.1, z: z * (d / 2 - 0.03) });
+  }
+  // Les deux bouches, avec la lueur du feu.
+  for (const s of [-1, 1]) m.box(0.05, 0.42, 0.84, C.black, { x: s * (w / 2 + 0.01), y: KILN_Y - 0.12, vary: 0 }).box(0.03, 0.2, 0.62, C.flame, { x: s * (w / 2 + 0.035), y: KILN_Y - 0.08, glow: 1.5, vary: 0 });
+  // Porte du foyer, face au joueur.
+  m.box(0.5, 0.5, 0.08, C.metalDark, { y: 0.2, z: d / 2 + 0.03 }).box(0.32, 0.26, 0.05, C.flame, { y: 0.31, z: d / 2 + 0.08, glow: 1.55, vary: 0.05 });
+  for (const x of [-0.08, 0.08]) m.box(0.035, 0.3, 0.04, C.black, { x, y: 0.29, z: d / 2 + 0.11, vary: 0 });
+  m.roof(w + 0.4, tier === 3 ? 0.62 : 0.5, d + 0.42, tier === 1 ? C.roofGreen : C.roofRed, { y: h + 0.08, vary: 0.05 }).gable(w, tier === 3 ? 0.52 : 0.42, d, tier === 1 ? C.woodLight : brick, { y: h + 0.08 });
+  for (const x of tier === 3 ? [-0.28, 0.28] : [0.22]) {
+    const top = h + (tier === 1 ? 0.95 : 1.25);
+    m.cyl(0.11, 0.13, top - h + 0.1, tier === 1 ? C.metalDark : C.stone, { x, y: h, z: -0.28, n: 8 }).cyl(0.16, 0.16, 0.08, C.black, { x, y: top + 0.05, z: -0.28, n: 8 });
+  }
+  if (tier >= 2) m.cyl(0.1, 0.1, 0.05, C.white, { x: 0.38, y: 0.95, z: d / 2 + 0.02, rx: Math.PI / 2, n: 10 }).box(0.02, 0.09, 0.02, C.red, { x: 0.38, y: 0.95, z: d / 2 + 0.08, rz: -0.6 });
+  for (let i = 0; i < 4; i++) m.log(0.07, 0.42, C.bark, C.woodCut, { x: -0.36, y: 0.08 + Math.floor(i / 2) * 0.13, z: d / 2 + 0.2 + (i % 2) * 0.15 });
   return m.build();
 }
 

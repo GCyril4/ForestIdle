@@ -1,5 +1,6 @@
 import type { OfflineReport } from '../core/game';
 import { formatDuration, formatNumber, formatPercent } from '../core/format';
+import { continentDef } from '../core/state';
 import { h } from './dom';
 import { icon, type IconName } from './icons';
 
@@ -29,8 +30,9 @@ export function openDialog(o: DialogOptions): HTMLDialogElement {
 const gain = (name: IconName, label: string, value: number) => (value >= 1 ? h('li', {}, icon(name), h('span', {}, label), h('b', {}, `+${formatNumber(value)}`)) : null);
 
 export function offlineDialog(r: OfflineReport, onClose: () => void): void {
-  const nothing = r.wood < 1 && r.planks < 1 && r.coins < 1;
-  const lines = [gain('coin', 'Pièces', r.coins), gain('plank', 'Planches en stock', r.planks), gain('log', 'Bois en stock', r.wood)].filter((x) => x !== null);
+  const others = r.others.filter((o) => o.coins >= 1), nothing = r.wood < 1 && r.planks < 1 && r.coins < 1 && !others.length;
+  // Chaque continent garde ses pièces : une ligne par caisse.
+  const lines = [gain('coin', 'Pièces', r.coins), ...others.map((o) => { const el = gain('coin', continentDef(o.id).name, o.coins)!; el.dataset.land = o.id; return el; }), gain('plank', 'Planches en stock', r.planks), gain('log', 'Bois en stock', r.wood)].filter((x) => x !== null);
   const list = h('ul', { class: 'gains' }, ...lines);
   const capped = r.seconds > r.counted;
   openDialog({
@@ -38,7 +40,7 @@ export function offlineDialog(r: OfflineReport, onClose: () => void): void {
     body: [
       h('p', {}, nothing ? `${formatDuration(r.seconds)} sans vous : la forêt a repoussé, mais personne n'a travaillé. Embauchez une équipe pour gagner du bois en votre absence.` : `Pendant ${formatDuration(r.seconds)}, votre équipe a continué.`),
       nothing ? '' : list,
-      r.stopped ? h('p', {}, r.stopped === 'bois' ? 'Le parc à bois était plein\u00a0: un opérateur à la scierie le viderait sans vous.' : 'Le dépôt de planches était plein\u00a0: un opérateur logistique le viderait sans vous.') : '',
+      r.stopped ? h('p', {}, r.stopped === 'bois' ? 'Le parc à bois était plein\u00a0: un opérateur à la scierie le viderait sans vous.' : r.stopped === 'humides' ? 'Les planches humides débordaient\u00a0: un opérateur au séchoir les sécherait sans vous.' : 'Le dépôt de planches était plein\u00a0: un opérateur logistique le viderait sans vous.') : '',
       nothing ? '' : h('p', { class: 'hint' }, `${capped ? `L'équipe travaille au plus ${formatDuration(r.counted)} sans vous. ` : ''}Rendement en votre absence : ${formatPercent(r.efficiency)}.`),
     ],
     actions: [{ label: nothing ? 'Au travail' : 'Récolter', focus: true }],

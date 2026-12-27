@@ -10,7 +10,7 @@ import { createState } from '../../src/core/state';
 describe('contenu demandé', () => {
   it('atteint les quantités minimales', () => {
     expect(AXES.length).toBeGreaterThanOrEqual(5);
-    expect(new Set(PRODUCERS.map((p) => p.id))).toEqual(new Set(['apprenti', 'bucheron', 'scierie', 'tracteur', 'camion', 'abatteuse']));
+    expect(new Set(PRODUCERS.map((p) => p.id))).toEqual(new Set(['apprenti', 'bucheron', 'scierie', 'etuve', 'tracteur', 'camion', 'abatteuse']));
     expect(UPGRADES.length).toBeGreaterThanOrEqual(20);
     expect(Object.keys(SPECIES).length).toBeGreaterThanOrEqual(5);
     expect(ZONES.filter((z) => z.cost > 0).length).toBeGreaterThanOrEqual(4);
@@ -34,13 +34,15 @@ describe('prix', () => {
   it('le prix groupé vaut la somme des prix unitaires', () => {
     let sum = 0;
     for (let i = 0; i < 10; i++) sum += 60 * 1.14 ** i;
-    expect(producerCost('apprenti', 0, 10)).toBe(Math.ceil(sum));
+    expect(producerCost(createState(0), 'apprenti', 10)).toBe(Math.ceil(sum));
   });
   it('le maximum achetable est exact', () => {
+    const s = createState(0);
+    s.producers.apprenti = 7;
     for (const coins of [0, 59, 60, 1000, 123456, 1e12]) {
-      const n = maxAffordable('apprenti', 7, coins);
-      if (n > 0) expect(producerCost('apprenti', 7, n)).toBeLessThanOrEqual(coins);
-      expect(producerCost('apprenti', 7, n + 1)).toBeGreaterThan(coins);
+      const n = maxAffordable(s, 'apprenti', coins);
+      if (n > 0) expect(producerCost(s, 'apprenti', n)).toBeLessThanOrEqual(coins);
+      expect(producerCost(s, 'apprenti', n + 1)).toBeGreaterThan(coins);
     }
   });
   it('la vieille carte réduit le prix des zones', () => {
@@ -78,7 +80,7 @@ describe('production', () => {
     expect(alone).toMatchObject({ saw: 0, sell: 0 });
     expect(alone.sawPower).toBeGreaterThan(0);
     expect(alone.sellPower).toBeGreaterThan(0);
-    s.operators = { scierie: true, camion: true };
+    s.operators = { scierie: true, etuve: true, camion: true };
     expect(computeRates(s)).toMatchObject({ saw: alone.sawPower, sell: alone.sellPower });
   });
   it('les graines et les succès augmentent la production', () => {
@@ -94,9 +96,10 @@ describe('production', () => {
 
 describe('prestige', () => {
   it('coinsForSeeds est la réciproque de seedsFor', () => {
-    for (const n of [1, 10, 57, 300]) {
-      expect(seedsFor(coinsForSeeds(n) * 1.0001)).toBe(n);
-      expect(seedsFor(coinsForSeeds(n) * 0.9999)).toBe(n - 1);
+    for (const continent of ['tempere', 'enneige'] as const) for (const n of [1, 10, 57, 300]) {
+      const s = { continent };
+      expect(seedsFor(s, coinsForSeeds(s, n) * 1.0001)).toBe(n);
+      expect(seedsFor(s, coinsForSeeds(s, n) * 0.9999)).toBe(n - 1);
     }
   });
 });

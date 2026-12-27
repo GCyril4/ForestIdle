@@ -1,7 +1,8 @@
 import {
-  AXES, GOALS, OPERATORS, PERKS, PRODUCERS, UPGRADES, WORKSHOP_MAX, WORKSHOPS, ZONES, type BonusId, type PerkId, type ProducerId, type ZoneId,
+  AXES, CLIENTS, CONTINENTS, OPERATORS, ORDERS, PERKS, PRODUCERS, RUSH, UPGRADES, WORKSHOP_MAX, WORKSHOPS,
+  type BonusId, type ContinentId, type PerkId, type ProducerId, type ProductId, type ZoneId,
 } from '../config/balance';
-import { createState, hitsFor, SAVE_VERSION, type GameState } from './state';
+import { continentDef, createState, freshLand, hitsFor, SAVE_VERSION, STAGES, type GameState, type Land, type Order } from './state';
 
 export const SAVE_KEY = 'clairbois.save';
 export const BACKUP_KEY = 'clairbois.save.backup';
@@ -45,6 +46,16 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       tutorial: int(raw.tutorial, 0) >= 5 ? 99 : 0,
     };
   },
+  // v5 : un seul pays. La partie devient les Terres tempérées ; trois objectifs s'insèrent.
+  5: (raw) => {
+    const stats = isObject(raw.stats) ? raw.stats : {}, goal = int(raw.goal, 0);
+    return {
+      ...raw,
+      continent: 'tempere', settled: true,
+      made: { felled: stats.treesFelled, sawn: stats.planksAllTime, sold: stats.soldAllTime, replants: stats.prestiges },
+      goal: goal + [13, 17, 30].filter((at) => goal >= at).length,
+    };
+  },
 };
 
 function isObject(v: unknown): v is Raw { return typeof v === 'object' && v !== null && !Array.isArray(v); }
@@ -53,6 +64,62 @@ const num = (v: unknown, fallback: number, min = 0, max = Number.MAX_VALUE): num
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 const int = (v: unknown, fallback: number, min = 0, max = 1e6): number => Math.floor(num(v, fallback, min, max));
 const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+function parseOrder(raw: unknown): Order | null {
+  if (!isObject(raw) || !isObject(raw.reward)) return null;
+  const { client, product } = raw, type = raw.reward.type;
+  if (!CLIENTS.some((c) => c.id === client) || (product !== 'planches' && !WORKSHOPS.some((w) => w.id === product))) return null;
+  if (type !== 'coins' && type !== 'boost' && type !== 'seeds') return null;
+  const amount = num(raw.amount, 1, 1);
+  return { client: client as string, product: product as ProductId, size: int(raw.size, 0, 0, ORDERS.sizes.length - 1), amount, done: num(raw.done, 0, 0, amount), reward: { type, value: num(raw.reward.value, 0) } };
+}
+
+/** Reconstruit un continent valide : tout ce qui manque ou déborde reprend sa valeur de départ. */
+function parseLand(raw: Raw, id: ContinentId): Land {
+  const l = freshLand(id), def = continentDef(id), here = (only?: ContinentId) => !only || only === id;
+  l.coins = num(raw.coins, 0);
+  l.wood = num(raw.wood, 0);
+  l.wet = num(raw.wet, 0);
+  l.planks = num(raw.planks, 0);
+  l.axe = int(raw.axe, 0, 0, AXES.length - 1);
+  const producers = isObject(raw.producers) ? raw.producers : {};
+  for (const p of PRODUCERS) if (here(p.only)) l.producers[p.id as ProducerId] = int(producers[p.id], p.start ?? 0, p.start ?? 0);
+  const hired = isObject(raw.operators) ? raw.operators : {};
+  for (const o of OPERATORS) l.operators[o.id] = bool(hired[o.id], false);
+  const foremen = isObject(raw.foremen) ? raw.foremen : {};
+  for (const stage of STAGES) {
+    const f = foremen[stage];
+    if (isObject(f)) l.foremen[stage] = { hired: bool(f.hired, false), left: num(f.left, 0, 0, RUSH.seconds), rest: num(f.rest, 0, 0, RUSH.rest) };
+  }
+  const upgrades = list(raw.upgrades);
+  l.upgrades = UPGRADES.filter((u) => here(u.only) && upgrades.includes(u.id)).map((u) => u.id);
+  const zones = list(raw.zones);
+  l.zones = def.zones.filter((z, i) => i === 0 || zones.includes(z.id)).map((z) => z.id);
+  l.zone = l.zones.includes(raw.zone as ZoneId) ? (raw.zone as ZoneId) : 'clairiere';
+  l.nursery = int(raw.nursery, 0);
+  const workshops = isObject(raw.workshops) ? raw.workshops : {};
+  for (const w of WORKSHOPS) l.workshops[w.id] = int(workshops[w.id], 0, 0, WORKSHOP_MAX);
+  const trees = isObject(raw.trees) ? raw.trees : {};
+  for (const z of def.zones) {
+    const saved = list(trees[z.id]), max = hitsFor(id, z.id, l.axe);
+    l.trees[z.id].forEach((t, i) => {
+      const old = saved[i];
+      if (!isObject(old)) return;
+      t.growth = num(old.growth, 1, 0, 1);
+      t.hp = t.growth >= 1 ? int(old.hp, max, 1, max) : 0;
+    });
+  }
+  const orders = isObject(raw.orders) ? raw.orders : {};
+  l.orders = { offers: list(orders.offers).map(parseOrder).filter((o) => o !== null), active: parseOrder(orders.active), timer: num(orders.timer, 0, 0, ORDERS.refresh) };
+  const run = isObject(raw.run) ? raw.run : {};
+  l.run = { coins: num(run.coins, 0), seconds: num(run.seconds, 0) };
+  l.goal = int(raw.goal, 0, 0, def.goals.length);
+  const made = isObject(raw.made) ? raw.made : {};
+  for (const key of Object.keys(l.made) as (keyof Land['made'])[]) l.made[key] = num(made[key], 0);
+  return l;
+}
 
 /** Reconstruit un état valide à partir de données quelconques. Lève une erreur si c'est irrécupérable. */
 export function parseState(input: unknown, now: number): GameState {
@@ -66,43 +133,24 @@ export function parseState(input: unknown, now: number): GameState {
   const s = createState(now);
   s.createdAt = num(raw.createdAt, now, 0, now);
   s.savedAt = num(raw.savedAt, now);
-  s.coins = num(raw.coins, 0);
-  s.wood = num(raw.wood, 0);
-  s.planks = num(raw.planks, 0);
-  s.axe = int(raw.axe, 0, 0, AXES.length - 1);
-  const producers = isObject(raw.producers) ? raw.producers : {};
-  for (const p of PRODUCERS) s.producers[p.id as ProducerId] = int(producers[p.id], p.start ?? 0, p.start ?? 0);
-  const hired = isObject(raw.operators) ? raw.operators : {};
-  for (const o of OPERATORS) s.operators[o.id] = bool(hired[o.id], false);
-  const upgrades = Array.isArray(raw.upgrades) ? raw.upgrades : [];
-  s.upgrades = UPGRADES.filter((u) => upgrades.includes(u.id)).map((u) => u.id);
-  const zones = Array.isArray(raw.zones) ? raw.zones : [];
-  s.zones = ZONES.filter((z, i) => i === 0 || zones.includes(z.id)).map((z) => z.id);
-  s.zone = s.zones.includes(raw.zone as ZoneId) ? (raw.zone as ZoneId) : 'clairiere';
-  s.nursery = int(raw.nursery, 0);
-  const workshops = isObject(raw.workshops) ? raw.workshops : {};
-  for (const w of WORKSHOPS) s.workshops[w.id] = int(workshops[w.id], 0, 0, WORKSHOP_MAX);
-  const trees = isObject(raw.trees) ? raw.trees : {};
-  for (const z of ZONES) {
-    const list = Array.isArray(trees[z.id]) ? (trees[z.id] as unknown[]) : [];
-    const max = hitsFor(z.id, s.axe);
-    s.trees[z.id].forEach((t, i) => {
-      const from = list[i];
-      if (!isObject(from)) return;
-      t.growth = num(from.growth, 1, 0, 1);
-      t.hp = t.growth >= 1 ? int(from.hp, max, 1, max) : 0;
-    });
+  const playable = CONTINENTS.filter((c) => !c.soon).map((c) => c.id);
+  s.continent = playable.find((id) => id === raw.continent) ?? 'tempere';
+  Object.assign(s, parseLand(raw, s.continent));
+  const lands = isObject(raw.lands) ? raw.lands : {};
+  for (const id of playable) {
+    const land = lands[id];
+    if (id !== s.continent && isObject(land)) s.lands[id] = parseLand(land, id);
   }
-  const run = isObject(raw.run) ? raw.run : {};
-  s.run = { coins: num(run.coins, 0), seconds: num(run.seconds, 0) };
+  // Le premier continent existe toujours : c'est lui qui paie les suivants.
+  if (s.continent !== 'tempere') s.lands.tempere ??= freshLand('tempere');
+  s.settled = bool(raw.settled, false);
   const stats = isObject(raw.stats) ? raw.stats : {};
   for (const key of Object.keys(s.stats) as (keyof GameState['stats'])[]) s.stats[key] = num(stats[key], 0);
   s.seeds = int(raw.seeds, 0, 0, Number.MAX_SAFE_INTEGER);
   s.seedsTotal = Math.max(s.seeds, int(raw.seedsTotal, 0, 0, Number.MAX_SAFE_INTEGER));
   const perks = isObject(raw.perks) ? raw.perks : {};
   for (const p of PERKS) s.perks[p.id as PerkId] = int(perks[p.id], 0, 0, p.costs.length);
-  s.goal = int(raw.goal, 0, 0, GOALS.length);
-  s.achievements = Array.isArray(raw.achievements) ? raw.achievements.filter((a): a is string => typeof a === 'string') : [];
+  s.achievements = list(raw.achievements).filter((a): a is string => typeof a === 'string');
   s.tutorial = int(raw.tutorial, 0);
   const boosts = isObject(raw.boosts) ? raw.boosts : {};
   s.boosts = { frenzy: num(boosts.frenzy, 0, 0, 600), boost: num(boosts.boost, 0, 0, 600) };

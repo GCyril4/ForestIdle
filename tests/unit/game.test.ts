@@ -7,7 +7,7 @@ import { createState } from '../../src/core/state';
 /** rng à 0.99 : jamais de coup parfait. */
 const newGame = (rng = () => 0.99) => new Game(createState(0), rng);
 /** Partie dont les deux postes ont leur opérateur. */
-const automatic = () => { const g = newGame(); g.state.operators = { scierie: true, camion: true }; g.invalidate(); return g; };
+const automatic = () => { const g = newGame(); g.state.operators = { scierie: true, etuve: true, camion: true }; g.invalidate(); return g; };
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 10; i++) g.tick(0.1); return g.state.coins; };
 
 describe('couper', () => {
@@ -59,7 +59,7 @@ describe('couper', () => {
 describe('postes de travail', () => {
   it('à la main : la scie travaille quelques secondes, le camion paie au départ puis revient', () => {
     const g = newGame(), seen: string[] = [];
-    g.on('start', (e) => seen.push(`scie ${e.wood}`));
+    g.on('start', (e) => seen.push(`${e.id} ${e.amount}`));
     g.on('saw', (e) => seen.push(`planches ${Math.round(e.planks)}`));
     g.on('sell', (e) => seen.push(`pièces ${Math.round(e.coins)}`));
     expect([g.work('scierie'), g.work('camion')]).toEqual([false, false]);
@@ -80,7 +80,7 @@ describe('postes de travail', () => {
     expect(g.work('camion')).toBe(false);
     run(g, CRAFT.tripSeconds + 0.1);
     expect(g.canWork('camion')).toBe(true);
-    expect(seen).toEqual(['scie 10', 'planches 10', 'pièces 20']);
+    expect(seen).toEqual(['scierie 10', 'planches 10', 'pièces 20']);
   });
   it('sans opérateur, rien ne se scie ni ne se vend tout seul', () => {
     const g = newGame();
@@ -261,11 +261,11 @@ describe('ateliers', () => {
     expect(g.buyWorkshop('ecorce')).toBe(false);
     g.state.producers.scierie = 5;
     expect(g.buyWorkshop('ecorce')).toBe(true);
-    expect(g.state.coins).toBe(1e6 - workshopCost('ecorce', 0)!);
+    expect(g.state.coins).toBe(1e6 - workshopCost(createState(0), 'ecorce')!);
     g.state.coins = 1e12;
     while (g.buyWorkshop('ecorce'));
     expect(g.state.workshops.ecorce).toBe(WORKSHOP_MAX);
-    expect(workshopCost('ecorce', WORKSHOP_MAX)).toBeNull();
+    expect(workshopCost(g.state, 'ecorce')).toBeNull();
   });
   it('rapportent exactement la part annoncée', () => {
     const base = run(chain(), 300);
@@ -317,7 +317,7 @@ describe('achats', () => {
     expect(g.buyProducer('apprenti')).toBe(false);
     g.state.coins = 1000;
     expect(g.buyProducer('apprenti', 3)).toBe(true);
-    expect(g.state.coins).toBe(1000 - producerCost('apprenti', 0, 3));
+    expect(g.state.coins).toBe(1000 - producerCost(createState(0), 'apprenti', 3));
     expect(g.buyAxe()).toBe(true);
     expect(g.woodPerHit('clairiere')).toBe(AXES[1]!.power);
   });
@@ -408,16 +408,16 @@ describe('prestige', () => {
   it('remet la partie à zéro et garde le permanent', () => {
     const g = newGame();
     const s = g.state;
-    s.run.coins = coinsForSeeds(PRESTIGE.minSeeds) * 1.01;
+    s.run.coins = coinsForSeeds(s, PRESTIGE.minSeeds) * 1.01;
     Object.assign(s.producers, { apprenti: 50 });
-    s.operators = { scierie: true, camion: true };
+    s.operators = { scierie: true, etuve: true, camion: true };
     s.coins = 1e9; s.axe = 4; s.upgrades = ['pierre']; s.zones = ['clairiere', 'sapiniere']; s.nursery = 5; s.workshops.ecorce = 4;
     s.achievements = ['taps1'];
     g.invalidate();
     expect(g.prestige()).toBe(PRESTIGE.minSeeds);
     expect(s).toMatchObject({ coins: 0, axe: 0, upgrades: [], zones: ['clairiere'], nursery: 0, workshops: createState(0).workshops, seeds: PRESTIGE.minSeeds, seedsTotal: PRESTIGE.minSeeds });
     expect(s.producers).toEqual(createState(0).producers);
-    expect(s.operators).toEqual({ scierie: false, camion: false });
+    expect(s.operators).toEqual({ scierie: false, etuve: false, camion: false });
     expect(s.achievements).toContain('taps1');
     expect(s.achievements).toContain('pres1');
   });
@@ -428,7 +428,7 @@ describe('prestige', () => {
     const tap = g.rates.tap;
     expect(g.buyPerk('amis')).toBe(true);
     expect(g.state.producers.apprenti).toBe(5);
-    expect(g.state.operators).toEqual({ scierie: true, camion: true });
+    expect(g.state.operators).toEqual({ scierie: true, etuve: true, camion: true });
     expect(g.state.seeds).toBe(5);
     // Les deux opérateurs offerts valent aussitôt un succès.
     expect(g.rates.tap).toBeCloseTo(tap * (1 + ACHIEVEMENT_BONUS));
@@ -439,7 +439,7 @@ describe('prestige', () => {
 const goalAt = (i: number) => GOALS[i]!;
 describe('objectifs et succès', () => {
   it('le premier objectif paie le premier apprenti', () => {
-    expect(goalAt(0).coins).toBeGreaterThanOrEqual(producerCost('apprenti', 0, 1));
+    expect(goalAt(0).coins).toBeGreaterThanOrEqual(producerCost(createState(0), 'apprenti'));
   });
   it('un objectif atteint se réclame une fois', () => {
     const g = newGame();

@@ -47,7 +47,7 @@ export class Tutorial {
   update(dt: number): void {
     const s = this.game.state;
     // Un joueur qui revient d'un prestige n'a plus besoin du tutoriel.
-    if (s.stats.prestiges > 0) s.tutorial = this.steps.length;
+    if (s.stats.prestiges > 0 || s.continent !== 'tempere') s.tutorial = this.steps.length;
     while (s.tutorial < this.steps.length && this.steps[s.tutorial]!.done()) {
       s.tutorial++;
       if (s.tutorial === this.steps.length) this.farewell = 8;

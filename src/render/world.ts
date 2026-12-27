@@ -1,25 +1,30 @@
-import { InstancedMesh, Object3D, Vector3 } from 'three';
-import { WORKSHOPS, ZONES, type BonusId, type StationId, type StorageId, type WorkshopId, type ZoneId } from '../config/balance';
+import { InstancedMesh, Mesh, Object3D, Vector3 } from 'three';
+import { WORKSHOPS, ZONES, type BonusId, type ContinentId, type Stage as Step, type StationId, type StorageId, type WorkshopId, type ZoneId } from '../config/balance';
 import { sawmillStage } from '../core/economy';
 import type { Game } from '../core/game';
+import { continentDef } from '../core/state';
+import { biome } from './biome';
 import { BonusView } from './bonus';
 import { Forest, LEAVES, type TreeView } from './forest';
-import { CAMP, LINE, LINE_Z, SHOPS, ZONE_CENTER } from './layout';
+import { CAMP, KILN, LINE, LINE_Z, SHOPS, useContinent, ZONE_CENTER } from './layout';
 import { Line } from './line';
 import { shared, solid } from './material';
 import { Operators } from './operators';
 import { C, uv } from './palette';
 import { Particles } from './particles';
+import { Snow } from './snow';
 import { Stage } from './stage';
 import { cloudModel, Terrain } from './terrain';
 import { Vehicles } from './vehicles';
-import { BLOCKERS, streetsOf, Village } from './village';
+import { blockers, forgetGeometry, streetsOf, Village } from './village';
 import { Workers } from './workers';
 import { Workshops } from './workshops';
 
-/** Ce que le joueur peut toucher en dehors des arbres : les deux postes de travail, les deux stocks et les ateliers. */
+/** Ce que le joueur peut toucher en dehors des arbres : les postes de travail, les stocks et les ateliers. */
 export type BuildingId = StorageId | StationId | WorkshopId;
-export const BUILDINGS: readonly BuildingId[] = ['scierie', 'camion', 'bois', 'planches', ...WORKSHOPS.map((w) => w.id)];
+export const BUILDINGS: readonly BuildingId[] = ['scierie', 'etuve', 'camion', 'bois', 'humides', 'planches', ...WORKSHOPS.map((w) => w.id)];
+/** Où fêter l'arrivée ou le coup de collier d'un contremaître. */
+const FOREMAN_AT: Record<Step, string> = { bois: 'stock-bois', planches: 'scierie', sechage: 'etuve', vente: 'stock-planches' };
 /** Secondes entre deux petits gains affichés au-dessus des ateliers. */
 const TIP_EVERY = 4;
 
@@ -34,14 +39,19 @@ const v = new Vector3();
 export class World {
   readonly stage: Stage;
   readonly particles = new Particles();
-  readonly forest: Forest;
-  readonly village: Village;
-  private terrain = new Terrain();
-  private line: Line;
-  private workers: Workers;
-  private vehicles: Vehicles;
-  private workshops: Workshops;
-  private operators: Operators;
+  // Reconstruits à chaque changement de continent.
+  forest!: Forest;
+  village!: Village;
+  private terrain!: Terrain;
+  private line!: Line;
+  private workers!: Workers;
+  private vehicles!: Vehicles;
+  private workshops!: Workshops;
+  private operators!: Operators;
+  /** Continent affiché. */
+  private continent: ContinentId | null = null;
+  private land = new Object3D();
+  private snow = new Snow();
   readonly bonus: BonusView;
   private clouds = new Object3D();
   private time = 0;
@@ -50,20 +60,41 @@ export class World {
 
   constructor(canvas: HTMLCanvasElement, private game: Game, private events: WorldEvents) {
     this.stage = new Stage(canvas);
-    this.forest = new Forest(this.particles, BLOCKERS);
-    this.village = new Village(this.particles);
-    this.line = new Line(this.particles);
-    this.workers = new Workers(this.forest, this.particles);
-    this.vehicles = new Vehicles(this.forest, this.particles);
-    this.workshops = new Workshops(this.particles);
-    this.operators = new Operators(this.particles);
     this.bonus = new BonusView(this.particles);
     this.makeClouds();
-    this.stage.scene.add(this.terrain.root, this.forest.root, this.village.root, this.line.root, this.workshops.root, this.operators.root, this.workers.root, this.vehicles.root, this.bonus.root, this.particles.root, this.clouds);
-    this.forest.onLand = (t) => this.landed(t);
+    this.stage.scene.add(this.land, this.bonus.root, this.particles.root, this.clouds, this.snow.points);
+    this.build();
     this.listen();
     this.resync(false);
     this.focusZone(game.state.zone, true);
+  }
+
+  /** Construit le continent de la partie : sol, forêt, village et tout ce qui y vit. */
+  private build(): void {
+    const id = this.game.state.continent, P = this.particles;
+    if (this.continent !== null) this.demolish();
+    this.continent = id;
+    useContinent(id);
+    this.terrain = new Terrain();
+    this.forest = new Forest(P, continentDef(id).zones, blockers());
+    this.village = new Village(P);
+    this.line = new Line(P, id === 'enneige');
+    this.workers = new Workers(this.forest, P);
+    this.vehicles = new Vehicles(this.forest, P);
+    this.workshops = new Workshops(P);
+    this.operators = new Operators(P);
+    this.forest.onLand = (t) => this.landed(t);
+    this.land.add(...[this.terrain, this.forest, this.village, this.line, this.workshops, this.operators, this.workers, this.vehicles].map((x) => x.root));
+    this.painted = '';
+    this.snow.points.visible = biome.snow;
+    Object.assign(this.stage.air, { color: biome.sky, part: biome.tint });
+  }
+  private demolish(): void {
+    // Rend la mémoire graphique. Les modèles gardés en réserve par le village se rechargent seuls au besoin.
+    this.land.traverse((o) => { if (o instanceof InstancedMesh) o.dispose(); if (o instanceof Mesh) o.geometry.dispose(); });
+    this.land.clear();
+    this.village.dispose();
+    forgetGeometry();
   }
 
   private makeClouds(): void {
@@ -81,6 +112,7 @@ export class World {
   /** Remet toute la scène en accord avec l'état. */
   resync(animate: boolean): void {
     const s = this.game.state;
+    if (s.continent !== this.continent) this.build();
     this.forest.sync(s, animate);
     this.village.sync(s, animate);
     this.syncChain(animate);
@@ -136,10 +168,16 @@ export class World {
       t.setGrowth(1);
       P.leaves(t.x, t.y + 1.6, t.z, 4, LEAVES[t.species]);
     });
-    g.on('start', () => { this.line.start(); this.village.bounce('machine'); });
+    g.on('start', (e) => { if (e.id === 'etuve') { this.line.bake(); this.village.bounce('etuve'); } else { this.line.start(); this.village.bounce('machine'); } });
+    g.on('dry', (e) => {
+      P.smoke(KILN.at.x, 1.4, KILN.at.z);
+      this.stage.project(CAMP.plankPile.x, 1.2, CAMP.plankPile.z, v);
+      this.events.floater(v.x, v.y, 'planches', e.planks);
+    });
     g.on('saw', (e) => {
       P.chips(LINE.machine, 0.7, LINE.z + 0.4, 10, true);
-      this.stage.project(CAMP.plankPile.x, 1.2, CAMP.plankPile.z, v);
+      const pile = g.rates.drying ? KILN.wet : CAMP.plankPile;
+      this.stage.project(pile.x, 1.2, pile.z, v);
       this.events.floater(v.x, v.y, 'planches', e.planks);
       this.tip.owed += e.coins;
     });
@@ -161,13 +199,21 @@ export class World {
       if (e.kind === 'nursery') this.celebrate('pepiniere');
       if (e.kind === 'workshop') this.celebrate(e.id);
       if (e.kind === 'upgrade') { if (e.id === 'route') this.village.bounce('pont-couvert'); this.celebrate(`${e.id}0`); }
+      if (e.kind === 'foreman') this.celebrate(FOREMAN_AT[e.id as Step]);
       if (e.kind === 'producer') {
-        const key = { apprenti: s.producers.apprenti >= 15 ? 'case1' : 'tente1', bucheron: 'refuge', scierie: 'scierie', tracteur: 'garage', camion: 'garage2', abatteuse: 'atelier0' }[e.id];
-        if (key && this.village.positionOf(key)) { this.celebrate(key); if (e.id === 'scierie') for (const k of ['machine', 'machine1', 'stock-bois', 'stock-planches']) this.village.bounce(k); }
+        const key = { apprenti: s.producers.apprenti >= 15 ? 'case1' : 'tente1', bucheron: 'refuge', scierie: 'scierie', etuve: 'etuve', tracteur: 'garage', camion: 'garage2', abatteuse: 'atelier0' }[e.id];
+        if (key && this.village.positionOf(key)) { this.celebrate(key); if (e.id === 'scierie') for (const k of ['machine', 'machine1', 'stock-bois', 'stock-humides', 'stock-planches']) this.village.bounce(k); }
         else P.spark(CAMP.truckStop.x, 0.6, CAMP.truckStop.z, 10);
       }
       if (e.kind === 'axe') { const t = this.stage.target; P.spark(t.x + 1.4, 1, t.z + 1.4, 22, undefined, 1.3); }
     });
+    g.on('rush', (e) => {
+      const at = e.stage === 'bois' ? CAMP.logPile : e.stage === 'planches' ? { x: LINE.machine, z: LINE.z } : e.stage === 'sechage' ? KILN.at : CAMP.truckStop;
+      P.spark(at.x, 1.5, at.z, 24, undefined, 1.2);
+      this.village.bounce(FOREMAN_AT[e.stage]);
+    });
+    g.on('orderPaid', () => P.spark(CAMP.truckStop.x, 1.4, CAMP.truckStop.z, 30, undefined, 1.4));
+    g.on('travel', () => { this.resync(false); this.stage.setZoom(1, true); this.focusZone(g.state.zone, true); });
     g.on('evolve', (e) => {
       const { x, z } = this.positionOf('scierie')!;
       P.spark(x, 1.6, z, 34, undefined, 1.5);
@@ -230,12 +276,14 @@ export class World {
   positionOf(id: BuildingId): { x: number; z: number } | null {
     if (id === 'bois') return CAMP.logPile;
     if (id === 'planches') return CAMP.plankPile;
+    if (id === 'humides' || id === 'etuve') return this.game.rates.drying ? (id === 'etuve' ? KILN.at : KILN.wet) : null;
     if (id === 'scierie') return { x: LINE.machine, z: LINE.z - 0.3 };
     if (id === 'camion') return CAMP.truckStop;
     return this.game.canOpen(id) ? SHOPS[id] : null;
   }
   private topOf(id: BuildingId): number {
-    if (id === 'bois' || id === 'planches') return this.line.top(id) + 0.3;
+    if (id === 'bois' || id === 'humides' || id === 'planches') return this.line.top(id) + 0.3;
+    if (id === 'etuve') return 2.1;
     const s = this.game.state;
     if (id === 'scierie') return [0, 1.7, 2.6, 2.3, 2.4, 2.4][sawmillStage(s.producers.scierie)]!;
     return id === 'camion' ? 1.8 : s.workshops[id] ? 2.2 : 1.5;
@@ -246,7 +294,7 @@ export class World {
     if (!at) return null;
     if (foot) {
       const twin = sawmillStage(this.game.state.producers.scierie) >= 5;
-      if (id === 'scierie') this.stage.project(LINE.machine + 0.2, 0, (twin ? LINE_Z[1] : LINE.z) + 0.95, v);
+      if (id === 'scierie' || (id === 'humides' && twin)) this.stage.project(id === 'scierie' ? LINE.machine + 0.2 : at.x, 0, (twin ? LINE_Z[1] : LINE.z) + 0.95, v);
       else if (id === 'camion') this.stage.project(at.x + 0.75, 0, at.z + 0.75, v);
       else this.stage.project(at.x, 0, at.z + 0.75, v);
     } else this.stage.project(at.x, this.topOf(id), at.z, v);
@@ -311,10 +359,15 @@ export class World {
     const g = this.game, r = g.rates;
     const shown = (id: StorageId, amount: number) => (amount < 1 && !g.draining(id) ? 0 : Math.max(1e-6, g.fill(id)));
     const trip = s.operators.camion ? null : g.progress('camion');
-    const sawing = g.draining('bois'), selling = g.draining('planches');
-    this.line.update(d, { wood: shown('bois', s.wood), planks: shown('planches', s.planks), sawing, work: r.saw > 0 ? g.flow.sawn / r.saw : 0.6, blocked: g.isFull('planches') });
+    const sawing = g.draining('bois'), selling = g.draining('planches'), drying = r.drying && g.draining('humides');
+    this.village.baking = drying || g.progress('etuve') !== null;
+    this.line.update(d, {
+      wood: shown('bois', s.wood), wet: r.drying ? shown('humides', s.wet) : 0, planks: shown('planches', s.planks), sawing, drying,
+      work: r.saw > 0 ? g.flow.sawn / r.saw : 0.6, blocked: g.isFull(r.drying ? 'humides' : 'planches'),
+    });
+    if (biome.snow) this.snow.follow(this.stage.target);
     this.workshops.update(d, sawing, selling || trip !== null);
-    this.operators.update(d, { scierie: sawing, camion: selling });
+    this.operators.update(d, { scierie: sawing, etuve: drying, camion: selling });
     this.showTips(d);
     this.workers.update(d, boost);
     this.vehicles.update(d, boost, trip, selling);

@@ -71,22 +71,23 @@ export function sawyer(kind: 0 | 1): BufferGeometry {
 }
 
 /**
- * Opérateur d'un poste, en gilet et casque : `scierie` tient une manette, `camion` un bloc-notes.
+ * Opérateur d'un poste, en gilet : `scierie` tient une manette, `camion` un bloc-notes, `etuve` un bonnet et une écharpe.
  * Il regarde vers +z, comme les autres.
  */
 export function operatorBody(station: StationId): BufferGeometry {
-  const saw = station === 'scierie', vest = saw ? C.orange : C.yellow, helmet = saw ? C.yellow : C.white;
+  const saw = station === 'scierie', warm = station === 'etuve', vest = saw ? C.orange : warm ? C.red : C.yellow, helmet = saw ? C.yellow : C.white;
   const m = new Model();
   for (const s of [-1, 1]) m.box(0.15, HIP, 0.17, C.blueDark, { x: s * 0.11 }).box(0.17, 0.1, 0.25, C.barkDark, { x: s * 0.11, z: 0.03 });
   m.box(0.46, 0.5, 0.3, C.blue, { y: HIP });
   m.box(0.49, 0.42, 0.33, vest, { y: HIP + 0.07 }).box(0.5, 0.06, 0.34, C.white, { y: HIP + 0.2, glow: 0.25 });
   head(m, saw ? C.skin2 : C.skin, 0.88);
-  m.cyl(0.21, 0.24, 0.13, helmet, { y: 1.13, n: 9 }).cyl(0.12, 0.2, 0.07, helmet, { y: 1.26, n: 9 }).box(0.3, 0.04, 0.14, helmet, { y: 1.13, z: 0.24 });
+  if (warm) m.cyl(0.18, 0.23, 0.2, C.blue, { y: 1.13, n: 8 }).cyl(0.24, 0.24, 0.08, C.white, { y: 1.1, n: 8 }).ico(0.08, C.white, { y: 1.38 }).cyl(0.2, 0.22, 0.1, C.gold, { y: 0.82, n: 8 }).box(0.1, 0.28, 0.05, C.gold, { x: 0.1, y: 0.58, z: 0.18 });
+  else m.cyl(0.21, 0.24, 0.13, helmet, { y: 1.13, n: 9 }).cyl(0.12, 0.2, 0.07, helmet, { y: 1.26, n: 9 }).box(0.3, 0.04, 0.14, helmet, { y: 1.13, z: 0.24 });
   for (const s of [-1, 1]) {
     m.box(0.12, 0.36, 0.12, C.blue, { x: s * 0.25, y: SHOULDER - 0.05, z: 0.04, rx: Math.PI / 2 - 0.25, rz: s * 0.3 });
     m.box(0.09, 0.09, 0.09, saw ? C.skin2 : C.skin, { x: s * 0.14, y: SHOULDER - 0.13, z: 0.36 });
   }
-  if (!saw) m.box(0.34, 0.03, 0.4, C.wood, { y: SHOULDER - 0.12, z: 0.42, rx: -0.55 }).box(0.28, 0.03, 0.32, C.white, { y: SHOULDER - 0.1, z: 0.41, rx: -0.55, vary: 0 }).box(0.12, 0.05, 0.05, C.metal, { y: SHOULDER + 0.01, z: 0.56 });
+  if (station === 'camion') m.box(0.34, 0.03, 0.4, C.wood, { y: SHOULDER - 0.12, z: 0.42, rx: -0.55 }).box(0.28, 0.03, 0.32, C.white, { y: SHOULDER - 0.1, z: 0.41, rx: -0.55, vary: 0 }).box(0.12, 0.05, 0.05, C.metal, { y: SHOULDER + 0.01, z: 0.56 });
   return m.build();
 }
 /** Pupitre de l'opérateur de scierie, devant lui. */

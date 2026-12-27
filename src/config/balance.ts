@@ -4,13 +4,15 @@
  * Unités : secondes, pièces, bois. Un « coup » = une touche sur un arbre.
  */
 
-export type ProducerId = 'apprenti' | 'bucheron' | 'scierie' | 'tracteur' | 'camion' | 'abatteuse';
-export type Stage = 'bois' | 'planches' | 'vente';
+export type ContinentId = 'tempere' | 'enneige' | 'tropical' | 'bambou';
+export type ProducerId = 'apprenti' | 'bucheron' | 'scierie' | 'etuve' | 'tracteur' | 'camion' | 'abatteuse';
+export type Stage = 'bois' | 'planches' | 'sechage' | 'vente';
+/** Place d'une zone sur la carte d'un continent. Son nom, ses arbres et son prix dépendent du continent. */
 export type ZoneId = 'clairiere' | 'sapiniere' | 'chenaie' | 'erabliere' | 'sequoias';
-export type SpeciesId = 'bouleau' | 'sapin' | 'chene' | 'erable' | 'sequoia';
-export type StorageId = 'bois' | 'planches';
+export type SpeciesId = 'bouleau' | 'sapin' | 'chene' | 'erable' | 'sequoia' | 'epicea' | 'meleze' | 'pin' | 'argente' | 'cedre';
+export type StorageId = 'bois' | 'humides' | 'planches';
 /** Postes de travail : le joueur les actionne lui-même tant qu'aucun opérateur n'y est affecté. */
-export type StationId = 'scierie' | 'camion';
+export type StationId = 'scierie' | 'etuve' | 'camion';
 export type WorkshopId = 'ecorce' | 'palettes' | 'granules' | 'nichoirs' | 'sirop' | 'jouets';
 export type BonusId = 'ecureuil' | 'champignon' | 'montgolfiere';
 
@@ -48,14 +50,18 @@ export const CRAFT = {
   plankPrice: 2,
   /** Passage à la scie lancé à la main : sa durée, et son volume en coups de hache (au moins ce que la scierie scie dans ce temps). */
   sawSeconds: 3, sawHits: 30,
+  /** Fournée lancée à la main au séchoir. */
+  drySeconds: 4, dryHits: 45,
   /** Livraison lancée à la main : le camion revient après ce délai. Chargement en coups de hache (au moins sa capacité sur ce temps). */
   tripSeconds: 8, tripHits: 60,
 };
 
-export interface OperatorDef { id: StationId; name: string; cost: number; text: string }
+/** `only` : n'existe que sur ce continent. */
+export interface OperatorDef { id: StationId; name: string; cost: number; text: string; only?: ContinentId }
 /** Un opérateur par poste, embauché une fois : le poste travaille alors sans le joueur. */
 export const OPERATORS: readonly OperatorDef[] = [
   { id: 'scierie', name: 'Opérateur de scierie', cost: 200, text: 'Il fait tourner la scie sans vous.' },
+  { id: 'etuve', name: 'Opérateur de séchoir', cost: 350, text: 'Il nourrit le feu et sort les planches sans vous.', only: 'enneige' },
   { id: 'camion', name: 'Opérateur logistique', cost: 500, text: 'Il charge et envoie les camions sans vous.' },
 ];
 
@@ -70,14 +76,16 @@ export interface ProducerDef {
   leveled?: true;
   /** Déjà là au début d'une partie. */
   start?: number;
+  only?: ContinentId;
 }
 export const PRODUCERS: readonly ProducerDef[] = [
   { id: 'apprenti', name: 'Apprenti', plural: 'Apprentis', stage: 'bois', cost: 60, growth: 1.14, rate: 0.4, revealAt: 0, text: 'Coupe du bois avec entrain.' },
   { id: 'bucheron', name: 'Bûcheron', plural: 'Bûcherons', stage: 'bois', cost: 1_100, growth: 1.15, rate: 2.5, revealAt: 0.15, text: 'Abat un arbre sans transpirer.' },
-  { id: 'scierie', name: 'Scierie', plural: 'Niveaux de scierie', stage: 'planches', cost: 300, growth: 1.155, rate: 10, revealAt: 0.15, text: 'Scie le bois et agrandit les deux stocks.', leveled: true, start: 1 },
+  { id: 'scierie', name: 'Scierie', plural: 'Niveaux de scierie', stage: 'planches', cost: 300, growth: 1.155, rate: 10, revealAt: 0.15, text: 'Scie le bois et agrandit les stocks.', leveled: true, start: 1 },
+  { id: 'etuve', name: 'Séchoir', plural: 'Niveaux de séchoir', stage: 'sechage', cost: 600, growth: 1.155, rate: 11, revealAt: 0.15, text: 'Dégèle et sèche les planches avant la vente.', leveled: true, start: 1, only: 'enneige' },
   { id: 'camion', name: 'Camion', plural: 'Camions', stage: 'vente', cost: 1_000, growth: 1.155, rate: 12, revealAt: 0.15, text: 'Livre et vend les planches.', start: 1 },
-  { id: 'tracteur', name: 'Tracteur', plural: 'Tracteurs', stage: 'bois', cost: 250_000, growth: 1.16, rate: 25, revealAt: 0.15, text: 'Ramène des grumes du fond des bois.' },
-  { id: 'abatteuse', name: 'Abatteuse', plural: 'Abatteuses', stage: 'bois', cost: 25_000_000, growth: 1.18, rate: 300, revealAt: 0.15, text: 'Coupe, ébranche et empile sans pause.' },
+  { id: 'tracteur', name: 'Tracteur', plural: 'Tracteurs', stage: 'bois', cost: 300_000, growth: 1.16, rate: 25, revealAt: 0.15, text: 'Ramène des grumes du fond des bois.' },
+  { id: 'abatteuse', name: 'Abatteuse', plural: 'Abatteuses', stage: 'bois', cost: 90_000_000, growth: 1.18, rate: 300, revealAt: 0.15, text: 'Coupe, ébranche et empile sans pause.' },
 ];
 
 /** À chacun de ces effectifs, la production du type est multipliée. */
@@ -87,7 +95,7 @@ export const MILESTONE_MULTIPLIER = 2;
 /* ------------------------------------------------------------------- Stocks */
 
 /**
- * Les deux stocks suivent le niveau de la scierie.
+ * Tous les stocks suivent le niveau de la scierie.
  * Place = (base + hits coups de hache + seconds de sciage) × (1 + niveau de scierie × roomPerLevel).
  * Un stock plein bloque l'étape d'avant : plus de bois coupé, ou plus de sciage.
  */
@@ -125,7 +133,7 @@ export const WORKSHOPS: readonly WorkshopDef[] = [
   { id: 'palettes', name: 'Atelier de palettes', product: 'palettes', source: 'planches', cost: 25_000, growth: 2.6, share: 0.04, price: 2, requires: { type: 'producer', id: 'camion', count: 3 }, text: 'Quelques planches, des clous, et ça vaut plus cher.' },
   { id: 'granules', name: 'Presse à granulés', product: 'granulés', source: 'sciage', cost: 200_000, growth: 2.6, share: 0.02, price: 1, requires: { type: 'producer', id: 'scierie', count: 25 }, text: 'La sciure pressée chauffe tout le village.' },
   { id: 'nichoirs', name: 'Fabrique de nichoirs', product: 'nichoirs', source: 'planches', cost: 4_000_000, growth: 2.6, share: 0.03, price: 3, requires: { type: 'zone', id: 'chenaie' }, text: 'Les mésanges ont déjà réservé.' },
-  { id: 'sirop', name: 'Cabane à sucre', product: 'sirop', source: 'foret', cost: 400_000_000, growth: 2.6, share: 0.04, price: 1, requires: { type: 'zone', id: 'erabliere' }, text: "Le sirop d'érable coule goutte à goutte." },
+  { id: 'sirop', name: 'Cabane à sucre', product: 'sirop', source: 'foret', cost: 400_000_000, growth: 2.6, share: 0.04, price: 1, requires: { type: 'zone', id: 'erabliere' }, text: 'Le sirop coule goutte à goutte.' },
   { id: 'jouets', name: 'Atelier de jouets', product: 'jouets', source: 'planches', cost: 1_500_000_000, growth: 2.6, share: 0.02, price: 6, requires: { type: 'producer', id: 'scierie', count: 75 }, text: 'Petits trains et canards à roulettes, faits main.' },
 ];
 
@@ -139,6 +147,11 @@ export const SPECIES: Readonly<Record<SpeciesId, SpeciesDef>> = {
   chene: { id: 'chene', name: 'Chêne', hits: 7, wood: 2.5, regrow: 22 },
   erable: { id: 'erable', name: 'Érable', hits: 7, wood: 4, regrow: 22 },
   sequoia: { id: 'sequoia', name: 'Séquoia', hits: 10, wood: 7, regrow: 28 },
+  epicea: { id: 'epicea', name: 'Épicéa', hits: 5, wood: 1, regrow: 16 },
+  meleze: { id: 'meleze', name: 'Mélèze', hits: 6, wood: 1.7, regrow: 19 },
+  pin: { id: 'pin', name: 'Pin givré', hits: 7, wood: 2.8, regrow: 22 },
+  argente: { id: 'argente', name: 'Bouleau argenté', hits: 7, wood: 4.5, regrow: 22 },
+  cedre: { id: 'cedre', name: 'Cèdre bleu', hits: 10, wood: 8, regrow: 28 },
 };
 
 export interface ZoneDef { id: ZoneId; name: string; species: SpeciesId; cost: number; production: number; trees: number; text: string }
@@ -146,8 +159,8 @@ export interface ZoneDef { id: ZoneId; name: string; species: SpeciesId; cost: n
 export const ZONES: readonly ZoneDef[] = [
   { id: 'clairiere', name: 'La clairière', species: 'bouleau', cost: 0, production: 1, trees: 12, text: 'Là où tout commence.' },
   { id: 'sapiniere', name: 'La sapinière', species: 'sapin', cost: 18_000, production: 1.4, trees: 10, text: 'Ça sent bon la résine.' },
-  { id: 'chenaie', name: 'La chênaie', species: 'chene', cost: 10_000_000, production: 1.4, trees: 9, text: 'Des troncs plus vieux que le village.' },
-  { id: 'erabliere', name: "L'érablière", species: 'erable', cost: 5_000_000_000, production: 1.5, trees: 9, text: "L'automne y dure toute l'année." },
+  { id: 'chenaie', name: 'La chênaie', species: 'chene', cost: 26_000_000, production: 1.4, trees: 9, text: 'Des troncs plus vieux que le village.' },
+  { id: 'erabliere', name: "L'érablière", species: 'erable', cost: 17_000_000_000, production: 1.5, trees: 9, text: "L'automne y dure toute l'année." },
   { id: 'sequoias', name: 'Les séquoias', species: 'sequoia', cost: 150_000_000_000, production: 2, trees: 7, text: 'Les géants vous attendaient.' },
 ];
 
@@ -181,7 +194,7 @@ export type Requirement =
   | { type: 'nursery'; level: number }
   | { type: 'earned'; amount: number };
 
-export interface UpgradeDef { id: string; name: string; cost: number; effect: Effect; requires: Requirement }
+export interface UpgradeDef { id: string; name: string; cost: number; effect: Effect; requires: Requirement; only?: ContinentId }
 export const UPGRADES: readonly UpgradeDef[] = [
   // Coupe
   { id: 'pierre', name: 'Pierre à aiguiser', cost: 300, effect: { type: 'tap', mult: 1.75 }, requires: { type: 'axe', level: 1 } },
@@ -198,6 +211,9 @@ export const UPGRADES: readonly UpgradeDef[] = [
   { id: 'lame', name: 'Lame circulaire', cost: 7_000, effect: { type: 'producer', id: 'scierie', mult: 2 }, requires: { type: 'producer', id: 'scierie', count: 5 } },
   { id: 'roue', name: 'Roue à eau', cost: 900_000, effect: { type: 'producer', id: 'scierie', mult: 2 }, requires: { type: 'producer', id: 'scierie', count: 15 } },
   { id: 'vapeur', name: 'Machine à vapeur', cost: 300_000_000, effect: { type: 'producer', id: 'scierie', mult: 3 }, requires: { type: 'producer', id: 'scierie', count: 30 } },
+  { id: 'poele', name: 'Poêle en fonte', cost: 12_000, effect: { type: 'producer', id: 'etuve', mult: 2 }, requires: { type: 'producer', id: 'etuve', count: 5 }, only: 'enneige' },
+  { id: 'soufflerie', name: 'Soufflerie', cost: 1_500_000, effect: { type: 'producer', id: 'etuve', mult: 2 }, requires: { type: 'producer', id: 'etuve', count: 15 }, only: 'enneige' },
+  { id: 'chaudiere', name: 'Grande chaudière', cost: 400_000_000, effect: { type: 'producer', id: 'etuve', mult: 3 }, requires: { type: 'producer', id: 'etuve', count: 30 }, only: 'enneige' },
   { id: 'route', name: 'Route empierrée', cost: 30_000, effect: { type: 'producer', id: 'camion', mult: 2 }, requires: { type: 'producer', id: 'camion', count: 5 } },
   { id: 'quai', name: 'Quai de chargement', cost: 3_000_000, effect: { type: 'producer', id: 'camion', mult: 2 }, requires: { type: 'producer', id: 'camion', count: 15 } },
   { id: 'station', name: 'Station-service', cost: 600_000_000, effect: { type: 'producer', id: 'camion', mult: 3 }, requires: { type: 'producer', id: 'camion', count: 30 } },
@@ -206,7 +222,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
   { id: 'radio', name: 'Antenne radio', cost: 900_000_000, effect: { type: 'producer', id: 'abatteuse', mult: 2 }, requires: { type: 'producer', id: 'abatteuse', count: 5 } },
   { id: 'atelier', name: 'Atelier mécanique', cost: 300_000_000_000, effect: { type: 'producer', id: 'abatteuse', mult: 3 }, requires: { type: 'producer', id: 'abatteuse', count: 25 } },
   // Bois et vente
-  { id: 'sechoir', name: 'Séchoir à planches', cost: 4_500, effect: { type: 'yield', mult: 1.25 }, requires: { type: 'producer', id: 'scierie', count: 3 } },
+  { id: 'sechoir', name: 'Abri à planches', cost: 4_500, effect: { type: 'yield', mult: 1.25 }, requires: { type: 'producer', id: 'scierie', count: 3 } },
   { id: 'four', name: 'Four à bois', cost: 900_000, effect: { type: 'yield', mult: 1.4 }, requires: { type: 'producer', id: 'scierie', count: 10 } },
   { id: 'enseigne', name: 'Enseigne peinte', cost: 2_000, effect: { type: 'price', mult: 1.25 }, requires: { type: 'earned', amount: 700 } },
   { id: 'comptoir', name: 'Comptoir de vente', cost: 250_000, effect: { type: 'price', mult: 1.4 }, requires: { type: 'producer', id: 'camion', count: 5 } },
@@ -227,6 +243,54 @@ export const UPGRADES: readonly UpgradeDef[] = [
   { id: 'lanternes', name: 'Lanternes', cost: 20_000, effect: { type: 'offline', add: 0.2 }, requires: { type: 'producer', id: 'camion', count: 2 } },
   { id: 'gardien', name: 'Chien de garde', cost: 6_000_000, effect: { type: 'offline', add: 0.3 }, requires: { type: 'producer', id: 'camion', count: 10 } },
 ];
+
+/* ------------------------------------------------------------ Contremaîtres */
+
+export interface ForemanDef { stage: Stage; name: string; cost: number; text: string; only?: ContinentId }
+/** Un chef par étape, embauché une fois. De temps en temps, il lance un coup de collier à la demande du joueur. */
+export const FOREMEN: readonly ForemanDef[] = [
+  { stage: 'bois', name: 'Contremaître de coupe', cost: 30_000, text: 'Il connaît chaque arbre par son prénom.' },
+  { stage: 'planches', name: 'Contremaître de scierie', cost: 45_000, text: 'Il règle la lame à l\'oreille.' },
+  { stage: 'sechage', name: 'Contremaître de séchoir', cost: 60_000, text: 'Il sait à l\'odeur quand une planche est sèche.', only: 'enneige' },
+  { stage: 'vente', name: 'Contremaître des quais', cost: 80_000, text: 'Il fait partir deux camions quand un seul attend.' },
+];
+/** Coup de collier : vitesse de l'étape, durée, puis repos avant le suivant (secondes). */
+export const RUSH = { multiplier: 2, seconds: 60, rest: 240 };
+
+/* ---------------------------------------------------------------- Commandes */
+
+/** Ce qu'un client peut commander : des planches, ou l'objet d'un atelier. */
+export type ProductId = 'planches' | WorkshopId;
+export interface ClientDef { id: string; name: string; wants: readonly ProductId[]; thanks: string }
+export const CLIENTS: readonly ClientDef[] = [
+  { id: 'port', name: 'Le port', wants: ['palettes', 'planches'], thanks: 'Les quais sont pleins à craquer.' },
+  { id: 'ecole', name: "L'école", wants: ['jouets', 'nichoirs', 'planches'], thanks: 'La cour a retrouvé le sourire.' },
+  { id: 'jardin', name: 'Le jardin public', wants: ['ecorce', 'nichoirs', 'planches'], thanks: 'Les massifs sont bien au chaud.' },
+  { id: 'boulangerie', name: 'La boulangerie', wants: ['granules', 'sirop', 'palettes'], thanks: 'Le four ne s\'éteint plus.' },
+  { id: 'menuiserie', name: 'La menuiserie', wants: ['planches'], thanks: 'Trois armoires sont déjà montées.' },
+  { id: 'mairie', name: 'La mairie', wants: ['planches', 'nichoirs', 'palettes'], thanks: 'Le kiosque de la place est tout neuf.' },
+  { id: 'auberge', name: "L'auberge", wants: ['granules', 'sirop', 'planches'], thanks: 'Les clients ne veulent plus partir.' },
+  { id: 'marche', name: 'Le marché', wants: ['sirop', 'jouets', 'ecorce'], thanks: 'Tout est parti avant midi.' },
+];
+export interface OrderSize { name: string; /** Secondes de production demandées. */ seconds: number; /** Prime, en part du revenu de ce temps. */ pay: number }
+export const ORDERS = {
+  requires: { type: 'producer', id: 'camion', count: 2 } as Requirement,
+  /** Une offre de chaque taille, à choisir : le client du jour dépend du hasard. */
+  sizes: [
+    { name: 'Petite', seconds: 120, pay: 0.3 },
+    { name: 'Moyenne', seconds: 300, pay: 0.36 },
+    { name: 'Grosse', seconds: 720, pay: 0.42 },
+  ] as readonly OrderSize[],
+  /** Les objets des ateliers paient mieux que les planches. */
+  craftBonus: 1.35,
+  /** Autres primes : une montgolfière d'équipe, ou des graines après une première nouvelle forêt. */
+  boostChance: 0.2, boostSeconds: 40,
+  seedChance: 0.3, seedShare: 0.02,
+  /** Sans choix du joueur, de nouveaux clients passent après ce délai (secondes). */
+  refresh: 600,
+  /** Repos entre une livraison et les offres suivantes. */
+  pause: 20,
+};
 
 /* -------------------------------------------------------------------- Bonus */
 
@@ -255,7 +319,7 @@ export interface PerkDef { id: PerkId; name: string; costs: readonly number[]; v
 /** Héritage : atouts permanents payés en graines (le bonus par graine est conservé). */
 export const PERKS: readonly PerkDef[] = [
   { id: 'outils', name: 'Outils de famille', costs: [4, 25, 150], value: 1, text: 'Commence avec une meilleure hache : +1 niveau.' },
-  { id: 'amis', name: 'Vieux amis', costs: [5, 20, 80, 300], value: 5, text: 'Commence avec les deux opérateurs, 5 apprentis et 1 niveau de scierie de plus.' },
+  { id: 'amis', name: 'Vieux amis', costs: [5, 20, 80, 300], value: 5, text: 'Commence avec tous les opérateurs, 5 apprentis et 1 niveau de scierie de plus.' },
   { id: 'memoire', name: 'Mémoire de la forêt', costs: [6, 30, 120], value: 0.3, text: 'Repousse 30 % plus rapide.' },
   { id: 'reputation', name: 'Bonne réputation', costs: [8, 40, 200, 1_000], value: 0.25, text: 'Planches vendues 25 % plus cher.' },
   { id: 'carte', name: 'Vieille carte', costs: [10, 60, 300], value: 0.25, text: 'Zones 25 % moins chères.' },
@@ -279,11 +343,14 @@ export const ACHIEVEMENT_BONUS = 0.02;
 
 export type StatKey =
   | 'taps' | 'treesFelled' | 'treesTended' | 'crits' | 'bonuses' | 'coinsAllTime' | 'woodAllTime' | 'planksAllTime' | 'soldAllTime'
+  | 'orders' | 'rushes' | 'continents' | 'foremen'
   | 'prestiges' | 'seedsTotal' | 'axe' | 'zones' | 'nursery' | 'upgrades' | 'playSeconds'
   /** Ateliers ouverts, et somme de leurs niveaux. */
   | 'workshops' | 'craft'
   /** Opérateurs affectés, au total ou à un poste. */
   | 'operators' | `operator:${StationId}`
+  /** Compté sur le continent où l'on est, sans jamais repartir de zéro. */
+  | `here:${'felled' | 'sawn' | 'dried' | 'sold' | 'orders' | 'replants'}`
   | `producer:${ProducerId}`;
 
 export interface AchievementDef { id: string; name: string; stat: StatKey; target: number }
@@ -330,6 +397,14 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   { id: 'axe2', name: "Forgée à l'aurore", stat: 'axe', target: 6 },
   { id: 'upg1', name: 'Bricoleur', stat: 'upgrades', target: 10 },
   { id: 'upg2', name: 'Camp modèle', stat: 'upgrades', target: 30 },
+  { id: 'ord1', name: 'Parole tenue', stat: 'orders', target: 1 },
+  { id: 'ord2', name: 'Fournisseur attitré', stat: 'orders', target: 15 },
+  { id: 'ord3', name: 'Toute la région en parle', stat: 'orders', target: 75 },
+  { id: 'rush1', name: 'Coup de collier', stat: 'rushes', target: 5 },
+  { id: 'rush2', name: 'Cadence infernale, mais détendue', stat: 'rushes', target: 100 },
+  { id: 'cont1', name: 'Grand voyageur', stat: 'continents', target: 2 },
+  { id: 'sech1', name: 'Bien au sec', stat: 'producer:etuve', target: 25 },
+  { id: 'coins6', name: 'Trésor des glaces', stat: 'coinsAllTime', target: 1e18 },
   { id: 'pres1', name: 'Une nouvelle forêt', stat: 'prestiges', target: 1 },
   { id: 'pres2', name: 'Cinq générations', stat: 'prestiges', target: 5 },
   { id: 'seed1', name: 'Semeur doré', stat: 'seedsTotal', target: 100 },
@@ -355,10 +430,12 @@ export const GOALS: readonly GoalDef[] = [
   { id: 'g8', name: 'Embauchez un bûcheron', stat: 'producer:bucheron', target: 1, coins: 250, seconds: 30 },
   { id: 'g9', name: 'Ouvrez la pépinière', stat: 'nursery', target: 1, coins: 250, seconds: 30 },
   { id: 'g10b', name: 'Ayez 2 camions', stat: 'producer:camion', target: 2, coins: 500, seconds: 40 },
+  { id: 'g10c', name: 'Livrez une commande', stat: 'here:orders', target: 1, coins: 500, seconds: 40 },
   { id: 'g11', name: "Attrapez un bonus dans la forêt", stat: 'bonuses', target: 1, coins: 600, seconds: 40 },
   { id: 'g12', name: 'Débloquez la sapinière', stat: 'zones', target: 2, coins: 1_500, seconds: 60 },
   { id: 'g12b', name: 'Ouvrez un atelier', stat: 'workshops', target: 1, coins: 2_000, seconds: 60 },
   { id: 'g13', name: 'Ayez 10 bûcherons', stat: 'producer:bucheron', target: 10, coins: 3_000, seconds: 60 },
+  { id: 'g13b', name: 'Nommez un contremaître', stat: 'foremen', target: 1, coins: 5_000, seconds: 60 },
   { id: 'g14', name: 'Achetez un tracteur', stat: 'producer:tracteur', target: 1, coins: 5_000, seconds: 60 },
   { id: 'g15', name: 'Ayez 10 améliorations', stat: 'upgrades', target: 10, coins: 8_000, seconds: 60 },
   { id: 'g15b', name: 'Scierie niveau 25', stat: 'producer:scierie', target: 25, coins: 10_000, seconds: 60 },
@@ -372,7 +449,63 @@ export const GOALS: readonly GoalDef[] = [
   { id: 'g22', name: 'Plantez une nouvelle forêt', stat: 'prestiges', target: 1, coins: 1_000, seconds: 0 },
   { id: 'g23', name: 'Débloquez les séquoias', stat: 'zones', target: 5, coins: 1e7, seconds: 120 },
   { id: 'g24', name: 'Gagnez 100 graines en tout', stat: 'seedsTotal', target: 100, coins: 1e7, seconds: 180 },
+  { id: 'g24b', name: 'Découvrez un deuxième continent', stat: 'continents', target: 2, coins: 1e8, seconds: 180 },
   { id: 'g25', name: 'Gagnez 1 000 graines en tout', stat: 'seedsTotal', target: 1_000, coins: 1e9, seconds: 300 },
+];
+
+/** Suite guidée des Terres enneigées. Les pièces sont multipliées comme les prix du continent. */
+export const SNOW_GOALS: readonly GoalDef[] = [
+  { id: 'n1', name: 'Abattez un épicéa', stat: 'here:felled', target: 1, coins: 60, seconds: 0 },
+  { id: 'n2', name: 'Embauchez un apprenti', stat: 'producer:apprenti', target: 1, coins: 10, seconds: 0 },
+  { id: 'n3', name: 'Sciez le bois gelé', stat: 'here:sawn', target: 1, coins: 15, seconds: 0 },
+  { id: 'n4', name: 'Allumez le séchoir', stat: 'here:dried', target: 1, coins: 25, seconds: 0 },
+  { id: 'n5', name: 'Envoyez le camion', stat: 'here:sold', target: 1, coins: 60, seconds: 0 },
+  { id: 'n6', name: 'Affectez les trois opérateurs', stat: 'operators', target: 3, coins: 300, seconds: 0 },
+  { id: 'n7', name: 'Séchoir niveau 5', stat: 'producer:etuve', target: 5, coins: 400, seconds: 30 },
+  { id: 'n8', name: 'Ouvrez le plateau des mélèzes', stat: 'zones', target: 2, coins: 1_500, seconds: 60 },
+  { id: 'n9', name: 'Livrez 3 commandes', stat: 'here:orders', target: 3, coins: 3_000, seconds: 60 },
+  { id: 'n10', name: 'Séchoir niveau 25', stat: 'producer:etuve', target: 25, coins: 10_000, seconds: 60 },
+  { id: 'n11', name: 'Nommez 4 contremaîtres', stat: 'foremen', target: 4, coins: 20_000, seconds: 60 },
+  { id: 'n12', name: 'Ouvrez la pinède givrée', stat: 'zones', target: 3, coins: 30_000, seconds: 60 },
+  { id: 'n13', name: "Ouvrez les bouleaux d'argent", stat: 'zones', target: 4, coins: 1e6, seconds: 60 },
+  { id: 'n14', name: 'Replantez la forêt enneigée', stat: 'here:replants', target: 1, coins: 1_000, seconds: 0 },
+  { id: 'n15', name: 'Ouvrez les cèdres bleus', stat: 'zones', target: 5, coins: 1e7, seconds: 120 },
+  { id: 'n16', name: 'Livrez 20 commandes', stat: 'here:orders', target: 20, coins: 1e7, seconds: 180 },
+];
+
+/* --------------------------------------------------------------- Continents */
+
+/** Zones des Terres enneigées : mêmes places sur la carte, autres arbres. Prix avant le multiplicateur du continent. */
+export const SNOW_ZONES: readonly ZoneDef[] = [
+  { id: 'clairiere', name: 'La clairière blanche', species: 'epicea', cost: 0, production: 1, trees: 12, text: 'La neige y craque sous les bottes.' },
+  { id: 'sapiniere', name: 'Le plateau des mélèzes', species: 'meleze', cost: 20_000, production: 1.4, trees: 10, text: 'Des aiguilles dorées sur la neige.' },
+  { id: 'chenaie', name: 'La pinède givrée', species: 'pin', cost: 22_000_000, production: 1.4, trees: 9, text: 'Le givre y tient jusqu\'en juin.' },
+  { id: 'erabliere', name: "Les bouleaux d'argent", species: 'argente', cost: 14_000_000_000, production: 1.5, trees: 9, text: 'Ils tintent quand le vent se lève.' },
+  { id: 'sequoias', name: 'Les cèdres bleus', species: 'cedre', cost: 120_000_000_000, production: 2, trees: 7, text: 'Ils étaient là avant la première neige.' },
+];
+
+export interface ContinentDef {
+  id: ContinentId; name: string; text: string;
+  /** Ce qu'on y fait et qu'on ne fait pas ailleurs. */
+  rule: string;
+  /** Nom de sa monnaie, qui ne se dépense que là. */
+  money: string;
+  /** Prix d'entrée, payé une fois avec la caisse du continent `from`. */
+  entry: number; from: ContinentId | null;
+  /** Par rapport aux Terres tempérées : ce que vaut une planche, et ce que coûte chaque achat. */
+  value: number; cost: number;
+  /** Graines d'or récoltées en replantant, à effort égal. */
+  seeds: number;
+  zones: readonly ZoneDef[]; goals: readonly GoalDef[];
+  /** Annoncé sur la carte, pas encore jouable. */
+  soon?: true;
+}
+/** Chaque continent a sa caisse, son village et sa forêt. Les graines d'or, l'héritage et les succès valent partout. */
+export const CONTINENTS: readonly ContinentDef[] = [
+  { id: 'tempere', name: 'Terres tempérées', text: 'Bouleaux, chênes et séquoias.', rule: 'Là où tout commence.', money: "pièces d'or", entry: 0, from: null, value: 1, cost: 1, seeds: 1, zones: ZONES, goals: GOALS },
+  { id: 'enneige', name: 'Terres enneigées', text: 'Épicéas, mélèzes et cèdres bleus.', rule: 'Le bois arrive gelé : il passe par un séchoir avant la vente.', money: 'pièces de givre', entry: 2_000_000_000_000, from: 'tempere', value: 1_000, cost: 5_000, seeds: 2, zones: SNOW_ZONES, goals: SNOW_GOALS },
+  { id: 'tropical', name: 'Terres tropicales', text: 'Teck et ébène.', rule: 'Des bois rares, qui descendent la rivière sur des radeaux.', money: 'perles', entry: 0, from: 'enneige', value: 1_000_000, cost: 25_000_000, seeds: 3, zones: ZONES, goals: GOALS, soon: true },
+  { id: 'bambou', name: 'Terres de bambou', text: 'Des bambous à perte de vue.', rule: 'Tout repousse en un clin d\'œil.', money: 'jades', entry: 0, from: 'tropical', value: 1_000_000_000, cost: 125_000_000_000, seeds: 4, zones: ZONES, goals: GOALS, soon: true },
 ];
 
 /* ------------------------------------------------------------- Rythme visé */
@@ -384,4 +517,8 @@ export const PACING = {
   /** La scie et les camions ont chacun leur opérateur. */
   fullAutomation: 300,
   firstPrestige: [45 * 60, 60 * 60] as const,
+  /** Un deuxième continent s'ouvre après la première nouvelle forêt, sans se faire attendre des jours. */
+  secondContinent: [75 * 60, 3 * 3600] as const,
+  /** Sur place : la chaîne complète tourne seule, séchoir compris. */
+  snowAutomation: 300,
 };

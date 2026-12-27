@@ -1,6 +1,8 @@
-import { PRODUCERS, type Effect, type ProducerId, type Requirement, type StatKey, type WorkshopDef } from '../config/balance';
-import { producerDef, workshopGain, zoneDef } from '../core/economy';
-import { formatDuration, formatNumber, formatPercent, formatTidy } from '../core/format';
+import { AXES, PRODUCERS, type Effect, type ProducerId, type ProductId, type Requirement, type Stage, type StatKey, type StationId, type WorkshopDef } from '../config/balance';
+import type { Advice } from '../core/advice';
+import { foremanDef, localPrice, operatorDef, producerDef, upgradeDef, workshopDef, workshopGain, zoneDef } from '../core/economy';
+import type { GameState } from '../core/state';
+import { formatDuration, formatNumber, formatPercent, formatRate, formatTidy } from '../core/format';
 
 const times = (n: number) => `×${String(n).replace('.', ',')}`;
 /** « 1 planche », « 12 planches ». */
@@ -25,13 +27,13 @@ export function effectText(e: Effect): string {
   }
 }
 
-export function requirementText(r: Requirement): string {
+export function requirementText(s: GameState, r: Requirement): string {
   switch (r.type) {
     case 'axe': return 'Il faut une meilleure hache';
     case 'producer': return producerDef(r.id).leveled ? `${producerDef(r.id).name} niveau ${r.count}` : `Il faut ${r.count} ${(r.count > 1 ? producerDef(r.id).plural : producerDef(r.id).name).toLowerCase()}`;
-    case 'zone': return `Débloquez ${zoneDef(r.id).name.toLowerCase()}`;
+    case 'zone': return `Débloquez ${zoneDef(s, r.id).name.toLowerCase()}`;
     case 'nursery': return `Pépinière niveau ${r.level}`;
-    case 'earned': return `Gagnez ${formatTidy(r.amount)} pièces`;
+    case 'earned': return `Gagnez ${formatTidy(localPrice(s, r.amount))} pièces`;
   }
 }
 
@@ -45,7 +47,31 @@ export function workshopText(d: WorkshopDef, level: number): string {
   }
 }
 
-export const STAGE_UNIT = { bois: 'bois/s', planches: 'bois/s', vente: 'planches/s' } as const;
+/** Une durée qui ne se coupe pas en fin de ligne. */
+const span = (seconds: number): string => formatDuration(Math.max(1, Math.ceil(seconds))).replaceAll(' ', '\u00a0');
+export const STAGE_UNIT: Record<Stage, string> = { bois: 'bois/s', planches: 'bois/s', sechage: 'planches/s', vente: 'planches/s' };
+export const STAGE_NAME: Record<Stage, string> = { bois: 'la récolte', planches: 'la transformation', sechage: 'le séchage', vente: 'le transport' };
+/** Le poste de chaque étape. La récolte n'en a pas : ce sont vos coups de hache. */
+export const STATION: Record<Exclude<Stage, 'bois'>, StationId> = { planches: 'scierie', sechage: 'etuve', vente: 'camion' };
+/** Le joueur a-t-il déjà fait tourner ce poste sur ce continent ? */
+export const tried = (s: GameState, id: StationId): boolean => (id === 'scierie' ? s.made.sawn : id === 'etuve' ? s.made.dried : s.made.sold) > 0;
+
+/** Ce qu'un client commande : « 500 palettes », « 40 bidons de sirop ». */
+const PRODUCT: Record<ProductId, [one: string, many: string]> = {
+  planches: ['planche', 'planches'], ecorce: ['sac de paillis', 'sacs de paillis'], palettes: ['palette', 'palettes'], granules: ['sac de granulés', 'sacs de granulés'],
+  nichoirs: ['nichoir', 'nichoirs'], sirop: ['bidon de sirop', 'bidons de sirop'], jouets: ['jouet', 'jouets'],
+};
+export const productText = (id: ProductId, n: number): string => `${formatTidy(n)} ${PRODUCT[id][n >= 2 ? 1 : 0]}`;
+
+/** Le conseil du moment : quoi acheter, et pourquoi. */
+export function adviceText(s: GameState, a: Advice): { title: string; text: string } {
+  const p = a.kind === 'producer' ? producerDef(a.id as ProducerId) : null;
+  const title = p ? (p.leveled ? `${p.name} : ${a.count > 1 ? `${a.count} niveaux` : 'un niveau'} de plus` : `${a.count} ${(a.count > 1 ? p.plural : p.name).toLowerCase()}${a.count > 1 ? '' : ' de plus'}`)
+    : a.kind === 'operator' ? operatorDef(a.id as StationId).name : a.kind === 'foreman' ? foremanDef(a.id as Stage).name : a.kind === 'axe' ? AXES[Number(a.id)]!.name
+      : a.kind === 'zone' ? zoneDef(s, a.id as Parameters<typeof zoneDef>[1]).name : a.kind === 'nursery' ? 'Pépinière' : a.kind === 'workshop' ? workshopDef(a.id as Parameters<typeof workshopDef>[0]).name : upgradeDef(a.id)!.name;
+  const back = a.payback < 7200 ? `remboursé en ${span(a.payback)}` : 'pour plus tard';
+  return { title, text: `Environ +${formatRate(a.gain)} pièces/s, ${back}.${a.wait > 1 ? ` Encore ${span(a.wait)} d'attente.` : ''}` };
+}
 
 export function goalValue(stat: StatKey, value: number): string {
   return stat === 'playSeconds' ? formatDuration(value) : formatTidy(value);
@@ -74,6 +100,10 @@ export function achievementText(stat: StatKey, target: number): string {
     case 'workshops': return `${n} atelier${target > 1 ? 's' : ''} ouvert${target > 1 ? 's' : ''}`;
     case 'craft': return `${n} niveaux d'ateliers`;
     case 'upgrades': return `${n} améliorations`;
+    case 'orders': return `${n} commande${target > 1 ? 's' : ''} livrée${target > 1 ? 's' : ''}`;
+    case 'rushes': return `${n} coup${target > 1 ? 's' : ''} de collier`;
+    case 'foremen': return `${n} contremaître${target > 1 ? 's' : ''} en poste`;
+    case 'continents': return `${n} continents ouverts`;
     case 'playSeconds': return `${formatDuration(target)} de jeu`;
     default: return n;
   }

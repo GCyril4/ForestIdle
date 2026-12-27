@@ -48,7 +48,7 @@ describe('sauvegarde', () => {
   const V2 = 'g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 g17 g18 g19 g20 g21 g22 g23 g24 g25'.split(' ');
   const V3 = [...V2.slice(0, 6), 'g6b', ...V2.slice(6)];
   const V4 = 'g1 g2 g3 g4 g5 g6 g7 g7b g8 g9 g10 g11 g12 g12b g13 g14 g15 g15b g16 g17 g18 g19 g19b g20 g21 g22 g23 g24 g25'.split(' ');
-  const old = (version: number, extra: object) => { const { workshops: _, operators: __, ...rest } = createState(0); return JSON.parse(JSON.stringify({ ...rest, version, ...extra })); };
+  const old = (version: number, extra: object) => { const { workshops: _, operators: __, foremen: ___, orders: ____, lands: _____, made: ______, ...rest } = createState(0); return JSON.parse(JSON.stringify({ ...rest, version, ...extra })); };
   it('migre une sauvegarde de version 2 sans rien perdre des stocks', () => {
     const s = parseState(old(2, { wood: 9e6, planks: 4e6, goal: 6 }), 0);
     expect(s).toMatchObject({ version: SAVE_VERSION, wood: 9e6, planks: 4e6, workshops: createState(0).workshops });
@@ -72,9 +72,9 @@ describe('sauvegarde', () => {
   });
   it('donne leurs opérateurs aux parties qui avaient déjà une scierie et des camions', () => {
     const at = (scierie: number, camion: number, extra = {}) => parseState(old(4, { producers: { apprenti: 3, scierie, camion }, ...extra }), 0);
-    expect(at(107, 101)).toMatchObject({ producers: { apprenti: 3, scierie: 107, camion: 101 }, operators: { scierie: true, camion: true } });
+    expect(at(107, 101)).toMatchObject({ producers: { apprenti: 3, scierie: 107, camion: 101 }, operators: { scierie: true, etuve: false, camion: true } });
     expect(at(4, 0)).toMatchObject({ producers: { scierie: 4, camion: 1 }, operators: { scierie: true, camion: false } });
-    expect(at(0, 0)).toMatchObject({ producers: { scierie: 1, camion: 1 }, operators: { scierie: false, camion: false } });
+    expect(at(0, 0)).toMatchObject({ producers: { scierie: 1, camion: 1 }, operators: { scierie: false, etuve: false, camion: false } });
     // Tutoriel déjà fini : il ne revient pas. En cours : le nouveau commence au début.
     expect(at(1, 1, { tutorial: 5 }).tutorial).toBeGreaterThan(20);
     expect(at(0, 0, { tutorial: 3 }).tutorial).toBe(0);
@@ -84,7 +84,7 @@ describe('sauvegarde', () => {
     const s = parseState({ version: SAVE_VERSION, coins: -5, wood: 'x', axe: 99, producers: { apprenti: null }, zones: ['mars'], zone: 'mars', trees: 3 }, 0);
     expect(s).toMatchObject({ coins: 0, wood: 0, axe: 6, zones: ['clairiere'], zone: 'clairiere' });
     expect(s.producers).toMatchObject({ apprenti: 0, scierie: 1, camion: 1 });
-    expect(s.operators).toEqual({ scierie: false, camion: false });
+    expect(s.operators).toEqual({ scierie: false, etuve: false, camion: false });
   });
   it('reprend la copie de secours si la sauvegarde est abîmée', () => {
     const storage = memory(), state = played();

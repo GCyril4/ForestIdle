@@ -1,22 +1,24 @@
 import { DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { CRAFT, type StorageId } from '../config/balance';
-import { CAMP, LINE, LINE_Z } from './layout';
+import { CAMP, KILN, LINE, LINE_Z } from './layout';
 import { solid } from './material';
 import { sawBlade } from './models/buildings';
-import { beltLog, beltPlank, BELT_Y, BENCH_Y, bladesFor, fit, LOG_LENGTH, LOG_R, longSaw, MACHINE_LENGTH, pileLog, pilePlank, pileTop, RACK_TIERS, rackTier, sawFrame, slat, slots } from './models/line';
+import { beltLog, beltPlank, BELT_Y, BENCH_Y, bladesFor, fit, KILN_Y, LOG_LENGTH, LOG_R, longSaw, MACHINE_LENGTH, pileLog, pilePlank, pileTop, RACK_TIERS, rackTier, sawFrame, slat, slots, wetPlank } from './models/line';
 import { sawyer } from './models/people';
 import type { Particles } from './particles';
 
 /** Ce que la chaîne doit montrer, lu dans la partie à chaque image. */
 export interface LineStatus {
-  /** Remplissage des deux stocks, de 0 à 1. Jamais tout à fait 0 si des marchandises ne font qu'y passer. */
-  wood: number; planks: number;
+  /** Remplissage des stocks, de 0 à 1. Jamais tout à fait 0 si des marchandises ne font qu'y passer. */
+  wood: number; wet: number; planks: number;
   /** La scierie travaille. */
   sawing: boolean;
   /** Part de la capacité de sciage réellement utilisée, de 0 à 1. */
   work: number;
-  /** Le dépôt est plein : plus rien ne peut sortir de la machine. */
+  /** Le stock d'après est plein : plus rien ne peut sortir de la machine. */
   blocked: boolean;
+  /** Le séchoir travaille. */
+  drying: boolean;
 }
 
 interface Item { d: number }
@@ -36,20 +38,27 @@ const SPEED = [0, 0, 0.3, 0.38, 0.45, 0.45];
 const GAP = 1.55;
 /** Durée des trajets en cloche : rondin posé, planches rangées, planches vendues. */
 const LOAD_TIME = 0.95, STACK_TIME = 0.85, SELL_TIME = 0.95;
+/** Séchoir : secondes entre deux fournées et temps passé au chaud. */
+const BAKE_EVERY = 2.6, BAKE_TIME = 1.3;
 /** Scie à bras : secondes par bûche et allers-retours par seconde. */
 const BENCH_SECONDS = 7, STROKES = 0.5;
 /** Tours par seconde des lames circulaires, et battements par seconde du cadre. */
 const BLADE_TURNS = 0.45, FRAME_BEATS = 0.7;
 
 const SLAT_GAP = 0.22;
-const IN = LINE.inTo - LINE.inFrom, OUT = LINE.outTo - LINE.outFrom;
 const LOGS = 24, PLANKS = 72;
+const STOCKS = ['bois', 'humides', 'planches'] as const;
 const ease = (k: number) => k * k * (3 - 2 * k);
 
 /** Le sciage vu de près : deux tas qui montrent les stocks, puis la scie à bras, le cadre ou les tapis. */
 export class Line {
   readonly root = new Object3D();
   private piles: Record<StorageId, { mesh: InstancedMesh; tier: number; shown: number; pop: number }>;
+  /** Longueur des deux tapis. */
+  private readonly entry = LINE.inTo - LINE.inFrom; private readonly exit = LINE.outTo - LINE.outFrom;
+  private baking = 0; private bakeFor = 0;
+  /** Fournées en cours : secondes avant que chacune ressorte. */
+  private oven: number[] = [];
   private slats: InstancedMesh; private logs: InstancedMesh; private planks: InstancedMesh; private blades: InstancedMesh;
   private frameMesh: Mesh; private longSaw: Mesh; private sawyers: Mesh[];
   private tracks: Track[] = LINE_Z.map((z) => ({ z, entering: [], leaving: [], sinceLog: GAP }));
@@ -60,7 +69,8 @@ export class Line {
   /** Bûche sur le banc : état, avancement de 0 à 1 et phase du va-et-vient. */
   private bench = { state: 'vide' as 'vide' | 'arrive' | 'scie', cut: 0, stroke: 0, effort: 0, dust: 0, quick: false };
 
-  constructor(private particles: Particles) {
+  /** kiln : les planches sortent humides de la scie et passent par un séchoir. */
+  constructor(private particles: Particles, private kiln: boolean) {
     const make = (g: BufferGeometry, n: number) => {
       const o = new InstancedMesh(g, solid, n);
       o.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -72,8 +82,8 @@ export class Line {
     const single = (g: BufferGeometry) => { const o = new Mesh(g, solid); o.castShadow = o.receiveShadow = true; o.visible = false; this.root.add(o); return o; };
     const most = (k: StorageId) => slots(k, RACK_TIERS - 1).length;
     const pile = (k: StorageId, g: BufferGeometry, at: { x: number; z: number }) => { const mesh = make(g, most(k)); mesh.position.set(at.x, 0, at.z); return { mesh, tier: -1, shown: 0, pop: 0 }; };
-    this.piles = { bois: pile('bois', pileLog(), CAMP.logPile), planches: pile('planches', pilePlank(), CAMP.plankPile) };
-    this.slats = make(slat(), (Math.ceil((IN + OUT) / SLAT_GAP) + 2) * 2);
+    this.piles = { bois: pile('bois', pileLog(), CAMP.logPile), humides: pile('humides', wetPlank(), KILN.wet), planches: pile('planches', pilePlank(), CAMP.plankPile) };
+    this.slats = make(slat(), (Math.ceil((this.entry + this.exit) / SLAT_GAP) + 2) * 2);
     this.slats.castShadow = false;
     this.logs = make(beltLog(), LOGS);
     this.planks = make(beltPlank(), PLANKS);
@@ -93,11 +103,11 @@ export class Line {
       this.hops = this.hops.filter((h) => !h.log);
     }
     this.stage = stage;
-    for (const k of ['bois', 'planches'] as const) {
+    for (const k of STOCKS) {
       const pile = this.piles[k], tier = rackTier(stage);
       if (tier === pile.tier) continue;
       pile.tier = tier;
-      slots(k, tier).forEach((at, i) => pile.mesh.setMatrixAt(i, k === 'planches' ? fit(at) : at));
+      slots(k, tier).forEach((at, i) => pile.mesh.setMatrixAt(i, k === 'bois' ? at : fit(at)));
       pile.mesh.instanceMatrix.needsUpdate = true;
     }
     this.frameMesh.visible = stage === 2;
@@ -110,9 +120,23 @@ export class Line {
     if (this.hops.length < 30) this.hops.push({ log, from, to, t: 0, time, high, then });
     else then?.();
   }
-  /** Des planches côte à côte rejoignent leur tas. */
-  private stack(x: number, y: number, z: number, high: number): void {
-    for (const side of this.sides()) this.hop(false, new Vector3(x, y, z + side), new Vector3(CAMP.plankPile.x, this.top('planches'), CAMP.plankPile.z + side), STACK_TIME, high, () => { this.piles.planches.pop = 1; });
+  /** Des planches côte à côte rejoignent leur tas : celui des planches humides s'il y a un séchoir. */
+  private stack(x: number, y: number, z: number, high: number, dry = !this.kiln): void {
+    const id = dry ? 'planches' : 'humides', to = dry ? CAMP.plankPile : KILN.wet;
+    for (const side of this.sides()) this.hop(false, new Vector3(x, y, z + side), new Vector3(to.x, this.top(id), to.z + side), STACK_TIME, high, () => { this.piles[id].pop = 1; });
+  }
+  /** Le joueur lance une fournée : le séchoir chauffe le temps qu'elle dure. */
+  bake(): void { this.bakeFor = CRAFT.drySeconds; this.baking = 0; }
+  /** Les planches humides entrent d'un côté du séchoir et ressortent sèches de l'autre. */
+  private runKiln(dt: number, now: LineStatus): void {
+    this.bakeFor -= dt;
+    this.baking -= dt;
+    this.oven = this.oven.map((t) => t - dt);
+    if (this.oven[0]! <= 0) { this.oven.shift(); this.stack(KILN.at.x + KILN.length / 4, KILN_Y, KILN.at.z, 0.35, true); }
+    if (!(now.drying || this.bakeFor > BAKE_TIME) || this.baking > 0) return;
+    this.baking = BAKE_EVERY;
+    for (const side of this.sides()) this.hop(false, new Vector3(KILN.wet.x, this.top('humides'), KILN.wet.z + side), new Vector3(KILN.at.x - KILN.length / 4, KILN_Y, KILN.at.z + side), LOAD_TIME, 0.4);
+    this.oven.push(LOAD_TIME + BAKE_TIME);
   }
 
   /** Le joueur lance un passage à la scie : elle tourne le temps qu'il dure. */
@@ -130,6 +154,7 @@ export class Line {
   update(dt: number, now: LineStatus): void {
     this.fillPiles(dt, now);
     this.burst -= dt;
+    if (this.kiln) this.runKiln(dt, now);
     if (this.stage === 1) this.runBench(dt, now);
     else if (this.stage >= 2) this.runTracks(dt, now);
     this.moveHops(dt);
@@ -137,8 +162,8 @@ export class Line {
   }
 
   private fillPiles(dt: number, now: LineStatus): void {
-    for (const k of ['bois', 'planches'] as const) {
-      const pile = this.piles[k], total = slotCount(k, pile.tier), fill = k === 'bois' ? now.wood : now.planks;
+    for (const k of STOCKS) {
+      const pile = this.piles[k], total = slotCount(k, pile.tier), fill = k === 'bois' ? now.wood : k === 'humides' ? now.wet : now.planks;
       const want = fill <= 0 ? 0 : Math.max(1, Math.min(total, Math.round(fill * total)));
       // Un peu d'inertie : le tas ne clignote pas quand le stock oscille autour d'une pièce.
       if (want === 0 || want === total || Math.abs(fill * total - pile.shown) > 0.8) { if (want > pile.shown) pile.pop = Math.max(pile.pop, 0.6); pile.shown = want; }
@@ -178,7 +203,7 @@ export class Line {
     this.travel += step;
     this.turn += dt * pace;
 
-    const middle = IN + MACHINE_LENGTH / 2;
+    const middle = this.entry + MACHINE_LENGTH / 2;
     active.forEach((t, i) => {
       t.sinceLog += step;
       if (working && t.sinceLog >= GAP) {
@@ -194,7 +219,7 @@ export class Line {
         this.particles.chips(LINE.machine + 0.2, 0.05, t.z + 0.55, 2);
       }
       for (const it of t.leaving) it.d += step;
-      if (t.leaving[0] && t.leaving[0].d >= OUT - LOG_LENGTH * 0.4) this.stack(LINE.outFrom + t.leaving.shift()!.d, BELT_Y, t.z, 0.35);
+      if (t.leaving[0] && t.leaving[0].d >= this.exit - LOG_LENGTH * 0.4) this.stack(LINE.outFrom + t.leaving.shift()!.d, BELT_Y, t.z, 0.35);
     });
     this.puff -= dt * pace;
     if (this.puff <= 0 && this.stage >= 3) { this.puff = 1.1; this.particles.smoke(LINE.machine + 0.45, BELT_Y + 1.2, active[Math.floor(Math.random() * active.length)]!.z - 0.3); }
@@ -225,7 +250,7 @@ export class Line {
 
     let n = 0, blades = 0;
     if (this.stage >= 3) for (const z of this.stage >= 5 ? LINE_Z : LINE_Z.slice(0, 1)) {
-      for (const [from, length] of [[LINE.inFrom, IN], [LINE.outFrom, OUT]] as const) for (let x = this.travel % SLAT_GAP; x < length; x += SLAT_GAP) put(this.slats, n++, from + x, BELT_Y - 0.012, z);
+      for (const [from, length] of [[LINE.inFrom, this.entry], [LINE.outFrom, this.exit]] as const) for (let x = this.travel % SLAT_GAP; x < length; x += SLAT_GAP) put(this.slats, n++, from + x, BELT_Y - 0.012, z);
       const each = bladesFor(this.stage);
       for (let i = 0; i < each; i++) put(this.blades, blades++, LINE.machine - 0.02, BELT_Y + 0.47, z + (i - (each - 1) / 2) * 0.24, 0, -this.turn * BLADE_TURNS * Math.PI * 2, 1.2);
     }

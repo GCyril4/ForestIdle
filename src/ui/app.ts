@@ -1,10 +1,11 @@
-import { ACHIEVEMENT_BONUS, BONUS, CHOP, GOALS, MILESTONE_MULTIPLIER, SAWMILL_STAGES, ZONES, type BonusId, type StationId, type StorageId, type WorkshopId, type ZoneId } from '../config/balance';
+import { ACHIEVEMENT_BONUS, BONUS, CHOP, CLIENTS, CONTINENTS, FOREMEN, MILESTONE_MULTIPLIER, RUSH, SAWMILL_STAGES, ZONES, type BonusId, type ContinentId, type Stage, type StationId, type StorageId, type WorkshopId, type ZoneId } from '../config/balance';
 import { Sound } from '../audio/sound';
-import { operatorDef, statValue, workshopDef } from '../core/economy';
-import { formatNumber, formatPercent, formatRate } from '../core/format';
+import { rankPurchases } from '../core/advice';
+import { foremanDef, localTo, operatorDef, statValue, workshopDef, zoneDef } from '../core/economy';
+import { formatDuration, formatNumber, formatPercent, formatRate } from '../core/format';
 import type { Game } from '../core/game';
 import { exportSave, importSave } from '../core/save';
-import { createState } from '../core/state';
+import { continentDef, createState } from '../core/state';
 import type { Pwa } from '../pwa/pwa';
 import { ZONE_CENTER } from '../render/layout';
 import { Thumbs } from '../render/thumbs';
@@ -12,9 +13,10 @@ import { World, type BuildingId } from '../render/world';
 import { iosInstallDialog, manualInstallDialog, offlineDialog, openDialog } from './dialogs';
 import { h, replay, setClass, setHidden, setText, setVar } from './dom';
 import { icon, type IconName } from './icons';
+import { WorldMap } from './map';
 import { Shop, TABS, type TabId } from './shop';
 import { isStation, Signs } from './signs';
-import { count, goalValue } from './text';
+import { adviceText, count, goalValue, productText, STAGE_NAME } from './text';
 import { Tutorial } from './tutorial';
 
 const BONUS_TEXT: Record<BonusId, { name: string; label: string }> = {
@@ -25,8 +27,14 @@ const BONUS_TEXT: Record<BonusId, { name: string; label: string }> = {
 
 const FULL_TEXT: Record<StorageId, { title: string; byHand: string; auto: string }> = {
   bois: { title: 'Parc à bois plein', byHand: 'Touchez la scie pour le vider.', auto: 'Améliorez la scierie : elle sciera plus vite et tout stockera plus.' },
+  humides: { title: 'Trop de planches humides', byHand: 'Touchez le séchoir pour lancer une fournée.', auto: 'Améliorez le séchoir : il chauffera plus vite.' },
   planches: { title: 'Dépôt de planches plein', byHand: 'Touchez le camion pour le vider.', auto: 'Ajoutez un camion pour livrer plus vite.' },
 };
+/** Poste qui vide chaque stock. */
+const EMPTIED_BY: Record<StorageId, StationId> = { bois: 'scierie', humides: 'etuve', planches: 'camion' };
+const HIRED_TEXT: Record<StationId, string> = { scierie: 'La scie tourne toute seule.', etuve: 'Le séchoir chauffe tout seul.', camion: 'Les camions partent tout seuls.' };
+/** Moment où le rideau cache toute la scène, en millisecondes. */
+const CURTAIN = 620;
 /** Durée d'un détour de la caméra pour montrer une nouveauté, en secondes. */
 const SHOWCASE_SECONDS = 4.5;
 
@@ -41,6 +49,7 @@ export class App {
   readonly thumbs: Thumbs;
   readonly shop: Shop;
   readonly tutorial: Tutorial;
+  readonly map: WorldMap;
   private readonly canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
   private readonly ui = document.querySelector<HTMLElement>('#ui')!;
   private readonly wide = matchMedia('(min-width: 900px), (min-width: 640px) and (orientation: landscape)');
@@ -58,6 +67,16 @@ export class App {
   private boosts = h('div', { class: 'boosts' });
   private boostEls: Record<'frenzy' | 'boost', { root: HTMLElement; time: HTMLElement }>;
   private zoneBar = h('nav', { class: 'zones', 'aria-label': 'Zones' }); private zoneButtons = new Map<ZoneId, HTMLButtonElement>();
+  /** Coups de pouce, au bord gauche : la carte, le conseil et les contremaîtres. */
+  private aids = {
+    root: h('div', { class: 'aids', hidden: true }),
+    map: h('button', { class: 'aid', type: 'button', id: 'map', 'aria-label': 'Carte du monde', title: 'Carte du monde' }, icon('map'), h('i', { class: 'dot' })),
+    advice: h('button', { class: 'aid', type: 'button', id: 'advice', 'aria-label': 'Conseil', title: 'Conseil : le meilleur achat du moment' }, icon('bulb')),
+    rush: h('button', { class: 'aid rush', type: 'button', id: 'rush', 'aria-label': 'Coup de collier', title: 'Coup de collier des contremaîtres', hidden: true }, icon('horn')),
+  };
+  private adviceToast: HTMLElement | null = null;
+  /** Continents dont l'ouverture a déjà été annoncée. */
+  private announced = new Set<ContinentId>();
   private tabs = new Map<TabId, HTMLButtonElement>();
   private sheet: HTMLElement; private sheetTitle = h('h2'); private sheetBody = h('div', { class: 'sheet-body' });
   private toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
@@ -78,6 +97,12 @@ export class App {
     this.boostEls = { frenzy: boost('frenzy', `Coupe ×${BONUS.frenzyMultiplier}`), boost: boost('boost', `Équipe ×${BONUS.boostMultiplier}`) };
     this.boosts.append(this.boostEls.frenzy.root, this.boostEls.boost.root);
 
+    this.map = new WorldMap(game, this.thumbs, { go: (id) => this.goToContinent(id), open: (id) => this.travel(id), denied: () => this.sound.play('error'), closed: () => this.sound.play('close') });
+    this.aids.root.append(this.aids.rush, this.aids.advice, this.aids.map);
+    this.aids.map.addEventListener('click', () => this.openMap());
+    this.aids.advice.addEventListener('click', () => this.giveAdvice());
+    this.aids.rush.addEventListener('click', () => this.rushAll());
+
     this.goal.root.append(icon('trophy'), h('span', { class: 'goal-text' }, this.goal.name, h('span', { class: 'bar' }, this.goal.bar)), this.goal.value);
     this.goal.root.addEventListener('click', () => { if (!this.game.claimGoal()) this.openTab('succes'); });
     this.muteButton.addEventListener('click', () => { this.game.state.settings.muted = !this.game.state.settings.muted; this.applySettings(); this.sound.unlock(); this.sound.play('open'); this.hooks.save(); });
@@ -95,7 +120,7 @@ export class App {
     }
     this.sheet = h('section', { class: 'sheet', 'aria-label': 'Boutique' }, h('div', { class: 'sheet-head' }, this.sheetTitle, h('button', { class: 'round', type: 'button', id: 'close-sheet', 'aria-label': 'Fermer', click: () => this.openTab(null) }, icon('close'))), this.sheetBody);
     for (const z of ZONES) {
-      const b = h('button', { class: 'zone', type: 'button', 'aria-label': z.name, title: z.name, 'data-zone': z.id, hidden: true, click: () => { this.goTo(z.id); this.sound.play('open'); } }, this.thumbs.image(`tree:${z.id}`));
+      const b = h('button', { class: 'zone', type: 'button', 'data-zone': z.id, hidden: true, click: () => { this.goTo(z.id); this.sound.play('open'); } }, this.thumbs.image(`tree:${z.species}`));
       this.zoneButtons.set(z.id, b);
       this.zoneBar.append(b);
     }
@@ -108,13 +133,14 @@ export class App {
       look: (id) => this.keepInSight(id),
       openTab: () => this.tab, covered: () => this.tab !== null && !this.wide.matches,
     });
-    const play = h('div', { class: 'play' }, this.signs.root, this.floaterLayer, this.bonusButton, hud, h('div', { class: 'under-hud' }, this.goal.root, this.boosts), this.zoneBar);
+    const play = h('div', { class: 'play' }, this.signs.root, this.floaterLayer, this.bonusButton, hud, h('div', { class: 'under-hud' }, this.goal.root, this.boosts), this.zoneBar, this.aids.root);
     this.ui.append(play, this.sheet, nav, this.toasts, this.tutorial.root, this.flash);
     for (let i = 0; i < 26; i++) { const f = h('span'); this.floaters.push(f); this.floaterLayer.append(f); }
 
     this.input();
     this.listen();
     this.applySettings();
+    this.dressLand();
     this.pwa.onChange(() => this.onPwa());
     this.onPwa();
     const layout = () => { if (this.wide.matches) this.openTab(this.lastTab, true); else this.openTab(null, true); };
@@ -122,6 +148,74 @@ export class App {
     layout();
     this.refresh(1);
     this.measure(true);
+    // Première partie : le joueur choisit où planter sa forêt.
+    if (!game.state.settled) this.map.open();
+  }
+
+  /* ----------------------------------------------------------- Continents */
+
+  /** Pièces, noms et arbres du continent où l'on joue. */
+  private dressLand(): void {
+    const s = this.game.state;
+    document.documentElement.dataset.land = s.continent;
+    for (const [id, b] of this.zoneButtons) {
+      const z = zoneDef(s, id);
+      b.title = z.name; b.setAttribute('aria-label', z.name);
+      this.thumbs.assign(b.querySelector('img')!, `tree:${z.species}`);
+    }
+  }
+  private openMap(): void { this.sound.play('open'); this.openTab(null); this.map.open(); }
+  private goToContinent(id: ContinentId): void {
+    const s = this.game.state;
+    if (s.settled) { this.travel(id); return; }
+    s.settled = true;
+    this.map.close();
+    this.sound.unlock(); this.sound.play('zone');
+    this.hooks.save();
+  }
+  /** Le décor change derrière le rideau. Un continent encore fermé s'ouvre d'abord, avec la caisse du précédent. */
+  private travel(id: ContinentId): void {
+    this.map.close();
+    this.endShowcase(false); this.signs.hide(); this.openTab(null);
+    replay(this.flash, 'wipe');
+    this.sound.play('prestige');
+    window.setTimeout(() => { if (this.game.boxOf(id) === null ? this.game.openContinent(id) : this.game.travel(id)) this.hooks.save(); }, CURTAIN);
+  }
+
+  /* -------------------------------------------------------- Coups de pouce */
+
+  private giveAdvice(): void {
+    const s = this.game.state, a = this.shop.pick(rankPurchases(s, this.game.income));
+    this.adviceToast?.remove();
+    if (!a) { this.adviceToast = this.toast('bulb', 'Rien à acheter pour le moment', 'Continuez à couper, la suite arrive.'); return; }
+    const tab = Shop.tabOf(a), { title, text } = adviceText(s, a);
+    this.openTab(tab);
+    this.shop.update(tab);
+    this.shop.point(a);
+    this.adviceToast = this.toast('bulb', title, text, { important: true });
+  }
+  /** Lance tous les contremaîtres reposés. */
+  private rushAll(): void {
+    const g = this.game, ready = localTo(g.state, FOREMEN).filter((f) => g.canRush(f.stage));
+    if (!ready.length) { this.sound.play('error'); replay(this.aids.rush, 'nope'); this.openTab('equipe'); return; }
+    for (const f of ready) g.rush(f.stage);
+  }
+  private updateAids(): void {
+    const g = this.game, { rush, map, root } = this.aids, team = localTo(g.state, FOREMEN).filter((f) => g.state.foremen[f.stage].hired);
+    setHidden(root, this.tutorial.active);
+    setHidden(rush, !team.length);
+    if (team.length) {
+      const states = team.map((f) => g.state.foremen[f.stage]), ready = team.some((f) => g.canRush(f.stage)), running = states.filter((f) => f.left > 0);
+      const next = Math.min(...states.map((f) => f.left + f.rest));
+      setClass(rush, 'ready', ready); setClass(rush, 'busy', running.length > 0);
+      setVar(rush, '--k', String(Math.round((ready ? 1 : running.length ? Math.max(...running.map((f) => f.left)) / RUSH.seconds : 1 - next / RUSH.rest) * 50) / 50));
+    }
+    const open = CONTINENTS.find((c) => g.canOpenContinent(c.id));
+    setClass(map, 'news', !!open);
+    if (open && !this.announced.has(open.id) && !this.tutorial.active) {
+      this.announced.add(open.id);
+      this.toast('map', `${open.name} : la route est libre`, 'Vous avez de quoi ouvrir ce continent. Regardez la carte.', { important: true });
+    }
   }
 
   /* -------------------------------------------------------------- Onglets */
@@ -190,11 +284,12 @@ export class App {
     if (g.state.operators[id]) { this.signs.show(id); this.sound.play('open'); return; }
     if (g.work(id) || g.progress(id) !== null) return;
     // Rien à faire : dire pourquoi, sur place.
-    const full = id === 'scierie' && g.state.wood >= 1, p = this.world.anchorScreen(id);
+    const s = g.state, full = id !== 'camion' && (id === 'scierie' ? s.wood : s.wet) >= 1, p = this.world.anchorScreen(id);
+    const after: StorageId = id === 'scierie' && g.rates.drying ? 'humides' : 'planches', before: StorageId = id === 'scierie' ? 'bois' : id === 'etuve' ? 'humides' : 'planches';
     this.signs.refuse(id);
-    this.signs.shake(id === 'camion' || full ? 'planches' : 'bois');
+    this.signs.shake(full ? after : before);
     this.sound.play('error');
-    if (p) this.say(p.x, p.y - 30, full ? 'Dépôt plein' : id === 'scierie' ? 'Pas de bois' : 'Pas de planches', 'plein');
+    if (p) this.say(p.x, p.y - 30, full ? (after === 'humides' ? 'Trop de planches humides' : 'Dépôt plein') : id === 'scierie' ? 'Pas de bois' : id === 'etuve' ? 'Rien à sécher' : 'Pas de planches', 'plein');
   }
   /** Ramène la vue sur la clairière si un poste est sorti de l'écran. */
   private keepInSight(id: StationId): void {
@@ -265,10 +360,12 @@ export class App {
     if (k === 'escape') this.openTab(null);
     else if (e.repeat) return;
     else if (k === 's') this.workAt('scierie');
+    else if (k === 'f' && this.game.rates.drying) this.workAt('etuve');
     else if (k === 'v') this.workAt('camion');
+    else if (k === 'k' && !this.tutorial.active) this.giveAdvice();
     else if (k === 'm') this.muteButton.click();
     else if (k === 'c' || (k === ' ' && !(e.target instanceof HTMLButtonElement))) { e.preventDefault(); this.sound.unlock(); this.chopAny(); }
-    else if (['1', '2', '3', '4'].includes(k)) this.openTab(TABS[Number(k) - 1]!.id);
+    else if (['1', '2', '3', '4', '5'].includes(k)) this.openTab(TABS[Number(k) - 1]!.id);
     else if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k) && e.target === document.body) { e.preventDefault(); this.world.stage.pan(k === 'arrowleft' ? 90 : k === 'arrowright' ? -90 : 0, k === 'arrowup' ? 90 : k === 'arrowdown' ? -90 : 0); }
   }
   /** Au clavier : frappe l'arbre adulte entamé, sinon le premier disponible. */
@@ -291,7 +388,7 @@ export class App {
   private tutorialTree(): { x: number; y: number } | null {
     if (this.tab && !this.wide.matches) return this.pointAt('#close-sheet');
     const trees = this.game.state.trees.clairiere, r = this.canvas.getBoundingClientRect();
-    const hidden = [...this.ui.querySelectorAll('.hud, .goal, .bubble, .zones, .stock, .act, .hire')].map((e) => e.getBoundingClientRect());
+    const hidden = [...this.ui.querySelectorAll('.hud, .goal, .bubble, .zones, .aids, .stock, .act, .hire')].map((e) => e.getBoundingClientRect());
     let first: { x: number; y: number } | null = null;
     for (const i of [0, 2, 1, 5, 3, 4, ...trees.keys()]) {
       if (trees[i]!.growth < 1) continue;
@@ -310,14 +407,16 @@ export class App {
     const g = this.game, snd = this.sound;
     g.on('chop', (e) => { snd.play(e.crit ? 'crit' : 'chop'); if (e.crit) this.buzz(12); if (e.felled) snd.play('fall'); if (e.full) { this.signs.shake('bois'); this.warnFull('bois'); } });
     g.on('tend', () => snd.play('tend'));
-    g.on('start', () => { snd.play('saw'); this.buzz(8); });
+    g.on('start', (e) => { snd.play(e.id === 'etuve' ? 'upgrade' : 'saw'); this.buzz(8); });
     g.on('saw', () => snd.play('tend'));
+    g.on('dry', () => snd.play('tend'));
     g.on('sell', () => { snd.play('sell'); this.buzz(8); replay(this.coins.parentElement!, 'pop'); });
     g.on('buy', (e) => {
-      snd.play(e.kind === 'zone' ? 'zone' : e.kind === 'producer' || e.kind === 'nursery' || e.kind === 'workshop' || e.kind === 'operator' ? 'buy' : 'upgrade');
+      snd.play(e.kind === 'zone' ? 'zone' : e.kind === 'producer' || e.kind === 'nursery' || e.kind === 'workshop' || e.kind === 'operator' || e.kind === 'foreman' ? 'buy' : 'upgrade');
       this.buzz(10);
-      if (e.kind === 'zone') { const z = ZONES.find((x) => x.id === e.id)!; this.toast('forest', `${z.name} est ouverte`, 'De nouveaux arbres à couper.'); if (!this.wide.matches) this.openTab(null); }
-      if (e.kind === 'operator') { const d = operatorDef(e.id as StationId); this.toast('team', `${d.name} en poste`, d.id === 'scierie' ? 'La scie tourne toute seule.' : 'Les camions partent tout seuls.', { important: true }); }
+      if (e.kind === 'zone') { const z = zoneDef(g.state, e.id as ZoneId); this.toast('forest', `${z.name} est ouverte`, 'De nouveaux arbres à couper.'); if (!this.wide.matches) this.openTab(null); }
+      if (e.kind === 'operator') { const d = operatorDef(e.id as StationId); this.toast('team', `${d.name} en poste`, HIRED_TEXT[d.id], { important: true }); }
+      if (e.kind === 'foreman') { const d = foremanDef(e.id as Stage); this.toast('horn', `${d.name} en poste`, `À votre signal, il double ${STAGE_NAME[d.stage]} pendant ${formatDuration(RUSH.seconds)}.`, { important: true }); }
       if (e.kind === 'workshop' && g.state.workshops[e.id as WorkshopId] === 1) { const d = workshopDef(e.id as WorkshopId); this.toast('plank', `Nouveau : ${d.name.toLowerCase()}`, d.text, { important: true }); this.showcase(d.id); }
       this.slow = 0;
     });
@@ -335,6 +434,12 @@ export class App {
       this.toast(e.id === 'ecureuil' ? 'coin' : 'axe', BONUS_TEXT[e.id].name, e.coins ? `+${formatNumber(e.coins)} pièces` : e.id === 'champignon' ? `Coups de hache ×${BONUS.frenzyMultiplier} pendant ${Math.round(e.duration)} s` : `Toute l'équipe ×${BONUS.boostMultiplier} pendant ${Math.round(e.duration)} s`);
     });
     g.on('prestige', () => snd.play('prestige'));
+    g.on('rush', () => { snd.play('take'); this.buzz(15); });
+    g.on('offers', (e) => { if (!g.state.stats.orders && !this.tutorial.active) this.toast('order', 'Des clients vous attendent', `${count(e.count, 'commande')} à choisir dans l'onglet Clients.`); });
+    g.on('orderReady', (e) => { snd.play('goal'); this.toast('order', 'Commande prête à livrer', `${productText(e.order.product, e.order.amount)} : votre prime vous attend.`, { important: true }); });
+    g.on('orderPaid', (e) => { const c = CLIENTS.find((x) => x.id === e.order.client)!; snd.play('sell'); this.buzz(20); this.toast('order', `${c.name} vous remercie`, c.thanks); });
+    g.on('travel', (e) => { const d = continentDef(e.id); this.warned.clear(); this.dressLand(); this.toast('map', d.name, e.first ? d.rule : 'Votre village vous attendait.', { important: e.first }); this.slow = 0; });
+    g.on('reset', () => { this.announced.clear(); this.dressLand(); if (!g.state.settled) this.map.open(); });
   }
 
   /** Explique un stock plein la première fois, à un joueur qui découvre la scierie. */
@@ -342,7 +447,7 @@ export class App {
     const s = this.game.state;
     if (this.warned.has(id) || this.tutorial.active || s.producers.scierie > 5 || s.stats.prestiges > 0) return;
     this.warned.add(id);
-    this.toast(id === 'bois' ? 'log' : 'plank', FULL_TEXT[id].title, FULL_TEXT[id][s.operators[id === 'bois' ? 'scierie' : 'camion'] ? 'auto' : 'byHand']);
+    this.toast(id === 'bois' ? 'log' : id === 'humides' ? 'wet' : 'plank', FULL_TEXT[id].title, FULL_TEXT[id][s.operators[EMPTIED_BY[id]] ? 'auto' : 'byHand']);
   }
 
   private buzz(ms: number): void { if (this.game.state.settings.haptics) navigator.vibrate?.(ms); }
@@ -383,6 +488,7 @@ export class App {
         h('div', { class: 'seed-gain' }, this.thumbs.image('seed:or'), h('b', {}, `+${formatNumber(n)} graines d'or`)),
         h('p', {}, h('b', {}, 'Vous gardez : '), 'les graines, l\'héritage, les succès et les objectifs.'),
         h('p', {}, h('b', {}, 'Vous recommencez : '), 'pièces, hache, équipe, scierie, ateliers, améliorations, zones et pépinière.'),
+        Object.keys(this.game.state.lands).length ? h('p', {}, `Seulement ici : ${CONTINENTS.filter((c) => this.game.state.lands[c.id]).map((c) => c.name.toLowerCase()).join(', ')} ne change${Object.keys(this.game.state.lands).length > 1 ? 'nt' : ''} pas.`) : '',
       ],
       actions: [{ label: 'Pas encore', kind: 'plain' }, { label: 'Replanter', run: () => this.doPrestige() }],
     });
@@ -396,7 +502,7 @@ export class App {
       this.hooks.save();
       this.toast('seed', 'Une nouvelle forêt pousse', `+${formatNumber(seeds)} graines d'or`);
       window.setTimeout(() => this.openTab('foret'), 1500);
-    }, 620);
+    }, CURTAIN);
   }
 
   private install(): void {
@@ -443,7 +549,7 @@ export class App {
         h('p', { class: 'hint' }, 'La partie est enregistrée toute seule sur cet appareil. Exportez-la pour la garder ou la déplacer.'),
         h('div', { class: 'pair' }, button('Exporter', () => { d.close(); this.exportDialog(); }), button('Importer', () => { d.close(); this.importDialog(); })),
         button('Tout effacer', () => { d.close(); this.resetDialog(); }, 'danger'),
-        h('p', { class: 'hint about' }, 'Clairbois. Raccourcis clavier : espace pour couper, S pour la scie, V pour le camion, 1 à 4 pour les onglets, M pour le son.'),
+        h('p', { class: 'hint about' }, 'Clairbois. Raccourcis clavier : espace pour couper, S pour la scie, F pour le séchoir, V pour le camion, K pour un conseil, 1 à 5 pour les onglets, M pour le son.'),
       ],
     });
   }
@@ -527,6 +633,7 @@ export class App {
     setText(this.income, g.income > 0.05 ? `+${formatRate(g.income)}/s` : '');
     this.signs.update();
     if (g.isFull('planches') && !s.operators.camion) this.warnFull('planches');
+    if (g.rates.drying && g.isFull('humides')) this.warnFull('humides');
 
     const goal = g.currentGoal();
     setHidden(this.goal.root, !goal);
@@ -536,7 +643,7 @@ export class App {
       setText(this.goal.value, done ? `Prendre ${formatNumber(g.goalReward(goal))}` : goal.target > 1 ? `${goalValue(goal.stat, Math.min(goal.target, statValue(s, goal.stat)))}/${goalValue(goal.stat, goal.target)}` : `+${formatNumber(g.goalReward(goal))}`);
       setClass(this.goal.root, 'done', done);
       setVar(this.goal.bar, '--k', String(Math.round(k * 100) / 100));
-      this.goal.root.setAttribute('aria-label', `Objectif ${s.goal + 1} sur ${GOALS.length} : ${goal.name}`);
+      this.goal.root.setAttribute('aria-label', `Objectif ${s.goal + 1} sur ${continentDef(s.continent).goals.length} : ${goal.name}`);
     }
     for (const k of ['frenzy', 'boost'] as const) { setHidden(this.boostEls[k].root, s.boosts[k] <= 0); setText(this.boostEls[k].time, `${Math.ceil(s.boosts[k])} s`); }
 
@@ -550,6 +657,8 @@ export class App {
     for (const [id, b] of this.tabs) setClass(b, 'news', this.shop.hasNews(id));
     if (this.tab) this.shop.update(this.tab);
     this.tutorial.update(every);
+    this.updateAids();
+    if (this.map.shown) this.map.update();
     setClass(this.ui, 'teaching', this.tutorial.active);
     this.measure();
   }

@@ -52,6 +52,8 @@ export class Stage {
   private sampled = 0;
   private samples = 0;
   private shake = 0;
+  /** Teinte ajoutée au ciel du jour, et sa part : le froid rend l'air plus clair. */
+  readonly air = { color: 0xffffff, part: 0 };
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
@@ -175,6 +177,7 @@ export class Stage {
     const k = MathUtils.smoothstep(this.day, a.t, b.t);
     const mix = (from: number, to: number) => from + (to - from) * k;
     this.background.set(a.sky).lerp(tmp.set(b.sky), k);
+    this.background.lerp(tmp.set(this.air.color), this.air.part * (1 - mix(a.night, b.night)));
     this.sun.color.set(a.sun).lerp(tmp.set(b.sun), k);
     this.sun.intensity = mix(a.power, b.power);
     this.hemi.color.set(a.top).lerp(tmp.set(b.top), k);

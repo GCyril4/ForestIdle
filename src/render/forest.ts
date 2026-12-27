@@ -1,16 +1,20 @@
 import { Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
-import { SPECIES, ZONES, type SpeciesId, type ZoneId } from '../config/balance';
+import { SPECIES, type SpeciesId, type ZoneDef, type ZoneId } from '../config/balance';
 import type { GameState } from '../core/state';
+import { biome, snowCap } from './biome';
 import { seeded } from './geo';
 import { distanceTo, edgeOf, groundHeight, HALF, RIVER, STREETS, streetDistance, TREE_SPOTS, WORK_SPOTS, zoneAt, ZONE_CENTER, type Spot, type StreetId } from './layout';
 import { solid } from './material';
-import { flowerModel, rockModel, sproutModel, stumpModel, TREE_HEIGHT, TREE_MODELS, tuftModel, wildFirModel, wildLeafModel } from './models/trees';
+import { bareTreeModel, driftModel, flowerModel, rockModel, snowyFirModel, sproutModel, stumpModel, TREE_HEIGHT, TREE_MODELS, tuftModel, wildFirModel, wildLeafModel } from './models/trees';
 import { C } from './palette';
 import type { Particles } from './particles';
 
 export const LEAVES: Record<SpeciesId, readonly number[]> = {
   bouleau: [C.birch, C.birch2, 0xe0d25c], sapin: [C.fir, C.fir2], chene: [C.oak, C.oak2, 0x8fb84a], erable: [C.maple, C.maple2, C.maple3], sequoia: [C.sequoia, C.sequoia2],
+  epicea: [0x4a9a84, 0xf2f6f8], meleze: [0xf0b343, 0xe39a35, 0xf6cf6e], pin: [0x74b3a0, 0xe3eef0], argente: [0x9db4e0, 0xb7c8ee], cedre: [0x5d93ba, 0xf2f6f8],
 };
+/** Souche plus large pour les géants. */
+const GIRTH: Partial<Record<SpeciesId, number>> = { sequoia: 1.9, chene: 1.35, cedre: 1.7 };
 const m = new Matrix4(), q = new Quaternion(), q2 = new Quaternion(), e = new Euler(), p = new Vector3(), s = new Vector3(), axis = new Vector3(), col = new Color();
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 
@@ -96,7 +100,7 @@ export class TreeView {
   }
   private placeStump(stumps: InstancedMesh, k: number): void {
     if (k <= 0) { stumps.setMatrixAt(this.stump, HIDDEN); return; }
-    const w = k * this.scale * (this.species === 'sequoia' ? 1.9 : this.species === 'chene' ? 1.35 : 1);
+    const w = k * this.scale * (GIRTH[this.species] ?? 1);
     m.compose(p.set(this.x, this.y - (1 - k) * 0.3, this.z), q.setFromEuler(e.set(0, this.rot, 0)), s.set(w, k, w));
     stumps.setMatrixAt(this.stump, m);
   }
@@ -123,7 +127,7 @@ export class Forest {
   private unlocked = new Set<ZoneId>();
   onLand: (tree: TreeView) => void = () => {};
 
-  constructor(private particles: Particles, blockers: readonly (Spot & { r: number })[]) {
+  constructor(private particles: Particles, private zones: readonly ZoneDef[], blockers: readonly (Spot & { r: number })[]) {
     const rnd = seeded(21);
     const counters = {} as Record<SpeciesId, number>;
     let stump = 0;
@@ -133,13 +137,14 @@ export class Forest {
       this.all.push(t);
       return t;
     };
-    for (const z of ZONES) {
+    for (const z of zones) {
       this.trees[z.id] = TREE_SPOTS[z.id].slice(0, z.trees).map((sp) => make(z.species, sp));
       this.work[z.id] = WORK_SPOTS[z.id].map((sp) => make(z.species, sp));
       this.harvest[z.id] = make(z.species, { x: ZONE_CENTER[z.id].x, z: ZONE_CENTER[z.id].z });
     }
     for (const id of Object.keys(SPECIES) as SpeciesId[]) {
-      const mesh = new InstancedMesh(TREE_MODELS[id](), solid, (counters[id] ?? -1) + 1);
+      if (counters[id] === undefined) continue;
+      const mesh = new InstancedMesh(TREE_MODELS[id](), solid, counters[id] + 1);
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -147,7 +152,7 @@ export class Forest {
       this.meshes[id] = mesh;
       this.root.add(mesh);
     }
-    this.stumps = new InstancedMesh(stumpModel(), solid, stump);
+    this.stumps = new InstancedMesh(biome.snow ? snowCap(stumpModel()) : stumpModel(), solid, stump);
     this.sprouts = new InstancedMesh(sproutModel(), solid, stump);
     for (const mesh of [this.stumps, this.sprouts]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; this.root.add(mesh);
@@ -177,12 +182,12 @@ export class Forest {
       if (taken.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < gap * gap)) continue;
       let zone: ZoneId | null = id !== 'clairiere' && d < 1.5 ? id : null;
       if (path) zone = path as ZoneId;
-      const kind = rnd() < (id === 'chenaie' || id === 'erabliere' ? 0.6 : 0.2) ? 1 : 0;
+      const kind = rnd() < (biome.snow ? 0.14 : id === 'chenaie' || id === 'erabliere' ? 0.6 : 0.2) ? 1 : 0;
       const w: Wild = { x, y: y - 0.05, z, rot: rnd() * 6.28, size: 0.72 + rnd() * 0.62, zone, kind, index: lists[kind]!.length, k: 1, gone: false, delay: 0 };
       lists[kind]!.push(w); taken.push(w);
     }
     this.wild = taken;
-    [wildFirModel(), wildLeafModel()].forEach((g, i) => {
+    (biome.snow ? [snowyFirModel(), bareTreeModel()] : [wildFirModel(), wildLeafModel()]).forEach((g, i) => {
       const mesh = new InstancedMesh(g, solid, Math.max(1, lists[i]!.length));
       mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
       lists[i]!.forEach((_, n) => mesh.setColorAt(n, col.setHSL(0.2 + rnd() * 0.08, 0.35, 0.8 + rnd() * 0.18)));
@@ -191,10 +196,12 @@ export class Forest {
   }
 
   private scatter(rnd: () => number, blockers: readonly (Spot & { r: number })[]): void {
+    const frost = biome.snow;
     const groups: { mesh: InstancedMesh; n: number; ok: (d: number, x: number, z: number) => boolean; min: number; max: number; tint: () => Color }[] = [
-      { mesh: new InstancedMesh(tuftModel(), solid, 230), n: 230, ok: (d) => d < 1.2, min: 0.7, max: 1.35, tint: () => col.setHSL(0.22, 0.4, 0.75 + rnd() * 0.2) },
-      { mesh: new InstancedMesh(flowerModel(), solid, 120), n: 120, ok: (d) => d < 0.4, min: 0.8, max: 1.3, tint: () => col.set([0xffffff, 0xffd34d, 0xff9fb0, 0xb9a5ff, 0xffb26b][Math.floor(rnd() * 5)]!) },
-      { mesh: new InstancedMesh(rockModel(), solid, 46), n: 46, ok: (d, x, z) => d > -1.5 && d < 3 || distanceTo({ x, z }, RIVER) < 2.1, min: 0.5, max: 1.25, tint: () => col.setScalar(0.85 + rnd() * 0.15) },
+      { mesh: new InstancedMesh(tuftModel(), solid, frost ? 70 : 230), n: frost ? 70 : 230, ok: (d) => d < 1.2, min: 0.7, max: 1.35, tint: () => (frost ? col.setHSL(0.12, 0.35, 0.85 + rnd() * 0.12) : col.setHSL(0.22, 0.4, 0.75 + rnd() * 0.2)) },
+      frost ? { mesh: new InstancedMesh(driftModel(), solid, 60), n: 60, ok: (d) => d < 2.5, min: 0.5, max: 1.25, tint: () => col.setScalar(0.94 + rnd() * 0.06) }
+        : { mesh: new InstancedMesh(flowerModel(), solid, 120), n: 120, ok: (d) => d < 0.4, min: 0.8, max: 1.3, tint: () => col.set([0xffffff, 0xffd34d, 0xff9fb0, 0xb9a5ff, 0xffb26b][Math.floor(rnd() * 5)]!) },
+      { mesh: new InstancedMesh(frost ? snowCap(rockModel()) : rockModel(), solid, 46), n: 46, ok: (d, x, z) => d > -1.5 && d < 3 || distanceTo({ x, z }, RIVER) < 2.1, min: 0.5, max: 1.25, tint: () => col.setScalar(0.85 + rnd() * 0.15) },
     ];
     for (const g of groups) {
       for (let i = 0; i < g.n; i++) {
@@ -216,7 +223,7 @@ export class Forest {
 
   /** Aligne la forêt sur l'état du jeu. */
   sync(state: GameState, animate: boolean): void {
-    for (const z of ZONES) {
+    for (const z of this.zones) {
       const open = state.zones.includes(z.id), before = this.unlocked.has(z.id);
       if (open) this.unlocked.add(z.id); else this.unlocked.delete(z.id);
       const c = ZONE_CENTER[z.id];
@@ -256,7 +263,7 @@ export class Forest {
       if (w.k !== wanted) {
         if (w.delay > 0) { w.delay -= dt; moving = true; }
         else {
-          if (w.gone && w.k === 1 && Math.random() < 0.3) this.particles.leaves(w.x, w.y + 1.4, w.z, 3, [C.wildFir, C.wildFir2]);
+          if (w.gone && w.k === 1 && Math.random() < 0.3) this.particles.leaves(w.x, w.y + 1.4, w.z, 3, biome.snow ? [0xf2f6f8, 0x4c8088] : [C.wildFir, C.wildFir2]);
           w.k = w.gone ? Math.max(0, w.k - dt * 3.2) : Math.min(1, w.k + dt * 2);
           if (w.k !== wanted) moving = true;
         }
