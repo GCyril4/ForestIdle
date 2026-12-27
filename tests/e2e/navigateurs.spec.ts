@@ -1,11 +1,10 @@
-import { chopUntil, expect, open, press, rich, started, test } from './jeu';
+import { expect, handRound, open, press, rich, started, test } from './jeu';
 
 // Contrôle court dans les autres moteurs : WebKit (celui de Safari) et Firefox.
 test('le jeu tourne, se sauvegarde et propose la bonne installation', async ({ page, browserName }) => {
   await open(page);
-  await chopUntil(page, () => window.clairbois.game.state.stats.treesFelled >= 1);
-  await page.locator('#saw').click();
-  await page.locator('#sell').click();
+  await page.evaluate(() => { window.clairbois.game.state.tutorial = 99; });
+  await handRound(page, 4);
   await page.evaluate(() => window.clairbois.save());
   await page.reload();
   await started(page);

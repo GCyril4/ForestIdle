@@ -46,15 +46,32 @@ export async function chopUntil(page: Page, done: () => boolean, max = 120): Pro
   throw new Error('Condition jamais atteinte en coupant du bois');
 }
 
+/** Fait un tour complet à la main : couper, scier, livrer. */
+export async function handRound(page: Page, wood = 1): Promise<void> {
+  await page.waitForFunction(() => window.clairbois.game.progress('scierie') === null && window.clairbois.game.progress('camion') === null);
+  await chopUntil(page, new Function(`return window.clairbois.game.state.wood >= ${wood}`) as () => boolean);
+  await page.locator('#work-scierie').click();
+  await page.waitForFunction(() => window.clairbois.game.canWork('camion') && window.clairbois.game.progress('scierie') === null);
+  await page.locator('#work-camion').click();
+}
+
 /** Place une partie avancée, sans tutoriel. */
 export async function rich(page: Page): Promise<void> {
   await page.evaluate(() => {
     const { game, world } = window.clairbois, s = game.state;
     Object.assign(s.producers, { apprenti: 12, bucheron: 7, scierie: 6, camion: 2 });
+    Object.assign(s.operators, { scierie: true, camion: true });
+    Object.assign(s.stats, { planksAllTime: 5000, soldAllTime: 4700 });
     Object.assign(s, { axe: 2, nursery: 3, zones: ['clairiere', 'sapiniere'], wood: 500, planks: 300, coins: 50_000, upgrades: ['pierre', 'gants', 'bottes', 'lame'], goal: 9, tutorial: 99 });
     game.invalidate();
     world.resync(false);
   });
+}
+
+/** Affiche un onglet, qu'il soit déjà ouvert ou non. */
+export async function openTab(page: Page, id: string): Promise<void> {
+  const tab = page.locator(`[data-tab="${id}"]`);
+  if (!(await tab.getAttribute('class'))!.includes('on') || !(await page.locator('.sheet').isVisible())) await tab.click();
 }
 
 /** Tout test échoue si la console affiche une erreur ou un avertissement. */

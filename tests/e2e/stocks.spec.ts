@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { BuildingId } from '../../src/render/world';
-import { expect, open, press, rich, started, test, treePoint } from './jeu';
+import { expect, open, openTab, press, rich, started, test, treePoint } from './jeu';
 
 /** Le milieu de la partie visible d'un bâtiment, là où rien ne le recouvre. */
 const buildingPoint = (page: Page, id: BuildingId) => page.evaluate((wanted) => {
@@ -26,48 +26,59 @@ const setMill = (page: Page, level: number, trucks = 9) => page.evaluate(([n, t]
 test('les bulles montrent les stocks, et un stock plein bloque puis se débloque', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { const { game } = window.clairbois; game.state.tutorial = 99; game.state.wood = game.rates.woodCap; });
-  const wood = page.locator('#stock-bois'), planks = page.locator('#stock-planches'), saw = page.locator('#saw');
+  const wood = page.locator('#stock-bois'), planks = page.locator('#stock-planches'), saw = page.locator('#work-scierie'), truck = page.locator('#work-camion');
   await expect(wood).toHaveClass(/full/);
-  await expect(wood).toContainText('50 / 50');
-  await expect(planks).toContainText('0 / 50');
+  await expect(wood).toContainText('178 / 178');
+  await expect(planks).toContainText('0 / 178');
 
   // Couper ne remplit plus rien, mais l'arbre est bien touché.
   const p = (await treePoint(page))!;
   await press(page, p.x, p.y);
   await expect(page.locator('.floaters .plein').first()).toHaveText('Stock plein');
-  expect(await page.evaluate(() => { const s = window.clairbois.game.state; return { wood: s.wood, taps: s.stats.taps }; })).toEqual({ wood: 50, taps: 1 });
+  expect(await page.evaluate(() => { const s = window.clairbois.game.state; return { wood: s.wood, taps: s.stats.taps }; })).toEqual({ wood: await page.evaluate(() => window.clairbois.game.rates.woodCap), taps: 1 });
 
   await saw.click();
   await expect(wood).not.toHaveClass(/full/);
-  expect(await page.evaluate(() => window.clairbois.game.state.planks)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.clairbois.game.state.planks)).toBeGreaterThan(0);
+  await page.waitForFunction(() => window.clairbois.game.progress('scierie') === null);
 
-  // Dépôt plein : impossible de scier tant qu'on n'a pas vendu.
+  // Dépôt plein : impossible de scier tant que le camion n'est pas parti.
   await page.evaluate(() => { const { game } = window.clairbois; game.state.wood = 40; game.state.planks = game.rates.plankCap; });
-  await expect(saw).toContainText('Dépôt plein');
   await expect(planks).toHaveClass(/full/);
+  await expect(saw).not.toHaveClass(/ready/);
   await saw.click();
+  await expect(page.locator('.floaters .plein', { hasText: 'Dépôt plein' })).toBeAttached();
   expect(await page.evaluate(() => window.clairbois.game.state.wood)).toBe(40);
-  await page.locator('#sell').click();
+  await truck.click();
+  await expect(saw).toHaveClass(/ready/);
   await saw.click();
-  expect(await page.evaluate(() => window.clairbois.game.state.wood)).toBeLessThan(40);
+  await expect.poll(() => page.evaluate(() => window.clairbois.game.state.wood)).toBeLessThan(40);
 });
 
-test('la bulle d\'un stock mène à la scierie, dont chaque niveau agrandit les stocks', async ({ page }) => {
+test('les fiches améliorent la scierie et le quai, sans ouvrir la boutique', async ({ page }) => {
   await open(page);
   await rich(page);
   await page.locator('#stock-bois').click();
-  const info = page.locator('#info'), row = page.locator('.row[data-id="scierie"]');
+  const info = page.locator('#info'), buy = page.locator('#info-buy');
   await expect(info).toContainText(/Bois : .+ \/ .+/);
-  await expect(info).toContainText('Améliorer la scierie agrandit les deux stocks');
-  await info.click();
-  await expect(info).toBeHidden();
-  await expect(row).toBeInViewport({ ratio: 0.9 });
-  await expect(row).toContainText('Niv. 6');
+  await expect(info).toContainText('Chaque niveau de la scierie agrandit les deux stocks');
   const caps = () => page.evaluate(() => { const r = window.clairbois.game.rates; return [r.woodCap, r.plankCap, r.saw]; });
   const before = await caps();
-  await row.locator('.buy').click();
-  await expect(row).toContainText('Niv. 7');
+  await buy.click();
   (await caps()).forEach((v, i) => expect(v).toBeGreaterThan(before[i]!));
+  expect(await page.evaluate(() => window.clairbois.game.state.producers.scierie)).toBe(7);
+  // La plaque d'un poste ouvre sa fiche, avec les vraies unités et le prix d'une planche.
+  await page.evaluate(() => window.clairbois.app.signs.hide());
+  await page.locator('#tag-camion').click();
+  await expect(info).toContainText('Quai : 2 camions');
+  await expect(info).toContainText(/1 planche rapporte .+ pièces/);
+  await buy.click();
+  await expect(info).toContainText('Quai : 3 camions');
+  // Trop cher : rien n'est acheté.
+  await page.evaluate(() => { window.clairbois.game.state.coins = 5; });
+  await expect(buy).toHaveAttribute('aria-disabled', 'true');
+  await buy.click({ force: true });
+  expect(await page.evaluate(() => window.clairbois.game.state.producers.camion)).toBe(3);
 });
 
 test('toucher la scierie ou un atelier affiche sa fiche', async ({ page }) => {
@@ -119,18 +130,18 @@ test('la chaîne de la scène suit la partie : elle tourne, se bloque et repart'
   await setMill(page, 30);
   await expect.poll(async () => (await line(page)).speed).toBeGreaterThan(0.25);
   await expect.poll(async () => (await line(page)).tracks[0]).toBeGreaterThan(0);
-  // Sans camion et dépôt plein, le tapis s'arrête et le tas de planches est complet.
-  await setMill(page, 30, 0);
-  await page.evaluate(() => { const { game } = window.clairbois; game.state.planks = game.rates.plankCap; });
+  // Sans opérateur au quai et dépôt plein, le tapis s'arrête et le tas de planches est complet.
+  await setMill(page, 30, 1);
+  await page.evaluate(() => { const { game } = window.clairbois; game.state.operators.camion = false; game.invalidate(); game.state.planks = game.rates.plankCap; });
   await expect.poll(async () => (await line(page)).speed).toBeLessThan(0.03);
   const full = (await line(page)).planches;
+  await page.evaluate(() => { const { game } = window.clairbois; game.state.operators.camion = true; game.invalidate(); });
   await setMill(page, 30);
   await expect.poll(async () => (await line(page)).speed).toBeGreaterThan(0.25);
   expect((await line(page)).planches).toBeLessThan(full);
   // Une scierie plus rapide que la coupe : le stock reste vide, mais les bûches passent toujours sur le tapis.
   await setMill(page, 80, 80);
   await page.evaluate(() => { window.clairbois.game.state.wood = 0; });
-  await expect(page.locator('#saw')).toContainText('Tout est scié');
   await page.waitForTimeout(4000);
   const passing = await line(page);
   expect(passing.speed).toBeGreaterThan(0.2);
@@ -143,8 +154,7 @@ test('la chaîne de la scène suit la partie : elle tourne, se bloque et repart'
 test('ouvrir un atelier l\'installe dans la clairière et rapporte des pièces', async ({ page }) => {
   await open(page);
   await rich(page);
-  if (await page.locator('[data-tab="equipe"]').isVisible() && !(await page.locator('.sheet').isVisible())) await page.locator('[data-tab="equipe"]').click();
-  else if (!(await page.locator('[data-tab="equipe"]').getAttribute('class'))!.includes('on')) await page.locator('[data-tab="equipe"]').click();
+  await openTab(page, 'equipe');
   const row = page.locator('.row[data-id="ecorce"]');
   await expect(page.locator('.locked-list')).toContainText('Atelier de palettes');
   const income = () => page.evaluate(() => window.clairbois.game.workshopIncome('ecorce'));
@@ -159,4 +169,32 @@ test('ouvrir un atelier l\'installe dans la clairière et rapporte des pièces',
   await started(page);
   expect(await page.evaluate(() => window.clairbois.game.state.workshops.ecorce)).toBe(1);
   expect(await page.evaluate(() => window.clairbois.world.positionOf('ecorce'))).not.toBeNull();
+});
+
+test('un terrain libre s\'ouvre depuis la scène', async ({ page }) => {
+  await open(page);
+  await rich(page);
+  const lot = page.locator('#lot');
+  await expect(lot).toBeVisible();
+  await lot.click();
+  await expect(page.locator('#info')).toContainText('Terrain libre : broyeur d\'écorce');
+  await page.locator('#info-buy').click();
+  await expect.poll(() => page.evaluate(() => window.clairbois.game.state.workshops.ecorce)).toBe(1);
+  await expect(page.locator('#info')).toContainText('Broyeur d\'écorce niveau');
+});
+
+test('la carte de la chaîne explique le revenu : bois, planches, puis pièces', async ({ page }) => {
+  await open(page);
+  await rich(page);
+  await page.evaluate(() => { const { game } = window.clairbois; game.state.zones = ['clairiere']; game.invalidate(); });
+  await page.waitForTimeout(3000);
+  await page.locator('#coins').click();
+  const chain = page.locator('.chain');
+  await expect(chain).toBeVisible();
+  await expect(chain).toContainText(/Scierie.+\sbois\s×\s.+ =\s.+\splanches/);
+  await expect(chain).toContainText(/Camions.+\splanches\s×\s.+ =\s.+\spièces/);
+  await expect(chain.locator('.tip').first()).toContainText(/manque|attend/);
+  // Le revenu du bandeau est bien celui de la carte.
+  const { sold, price, income } = await page.evaluate(() => { const { game } = window.clairbois; return { sold: game.flow.sold, price: game.rates.salePrice, income: game.income }; });
+  expect(Math.abs(sold * price - income) / income).toBeLessThan(0.1);
 });

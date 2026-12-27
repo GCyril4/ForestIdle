@@ -14,7 +14,7 @@ const faults = (page: Page) => page.evaluate(() => {
     if (w < 48 || h < 48) out.push(`${name} : ${w} x ${h}`);
     if (r.left < -1 || r.right > innerWidth + 1) out.push(`${name} déborde`);
   }
-  for (const el of scope.querySelectorAll<HTMLElement>('.name strong, .line, .sub, .cost, .action-text, .links, .toast, .goal, .coins')) {
+  for (const el of scope.querySelectorAll<HTMLElement>('.name strong, .line, .sub, .cost, .hire, .tag, .callout span, .flows span, .toast, .goal, .coins')) {
     if (el.checkVisibility({ visibilityProperty: true }) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') out.push(`texte coupé : ${el.textContent}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) out.push('la page défile de côté');
@@ -24,8 +24,18 @@ const faults = (page: Page) => page.evaluate(() => {
 test('zones tactiles de 48 px et aucun débordement, dans tous les panneaux', async ({ page }) => {
   await open(page);
   expect(await faults(page), 'début de partie').toEqual([]);
+  // Les postes à la main, avec leur opérateur à affecter.
+  await page.evaluate(() => { const { game } = window.clairbois, s = game.state; s.tutorial = 99; s.wood = s.planks = 60; s.coins = 250; s.stats.planksAllTime = s.stats.soldAllTime = 90; });
+  await expect(page.locator('#hire-scierie')).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await faults(page), 'postes').toEqual([]);
   await rich(page);
   await page.evaluate(() => { const { game } = window.clairbois; game.state.coins = 8.88e11; game.state.seeds = game.state.seedsTotal = 240; game.state.run.coins = 9e11; game.invalidate(); });
+  for (const id of ['bois', 'scierie', 'camion', 'ecorce'] as const) {
+    await page.evaluate((b) => window.clairbois.app.signs.show(b), id);
+    await page.waitForTimeout(400);
+    expect(await faults(page), `fiche ${id}`).toEqual([]);
+  }
   for (const tab of ['equipe', 'outils', 'foret', 'succes']) {
     const button = page.locator(`[data-tab="${tab}"]`);
     if (!(await button.getAttribute('class'))!.includes('on')) await button.click();
@@ -52,6 +62,7 @@ test('le clavier suffit pour jouer', async ({ page }) => {
   await open(page);
   for (let i = 0; i < 6; i++) { await page.keyboard.press('Space'); await page.waitForTimeout(40); }
   await page.keyboard.press('s');
+  await page.waitForFunction(() => window.clairbois.game.canWork('camion'));
   await page.keyboard.press('v');
   expect(await page.evaluate(() => window.clairbois.game.state.stats.coinsAllTime)).toBeGreaterThan(0);
   await page.keyboard.press('3');

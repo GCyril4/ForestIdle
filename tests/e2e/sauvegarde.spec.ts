@@ -59,11 +59,13 @@ test('une partie de la version précédente continue, stocks remboursés', async
   await rich(page);
   await page.evaluate(() => window.clairbois.save());
   // Format 3 : les agrandissements de stock s'achetaient à part et les ateliers n'existaient pas.
-  const old = await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)!); delete s.workshops; return JSON.stringify({ ...s, version: 3, storage: { bois: 2, planches: 1 } }); }, KEY);
+  const old = await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)!); delete s.workshops; delete s.operators; return JSON.stringify({ ...s, version: 3, storage: { bois: 2, planches: 1 } }); }, KEY);
   await page.addInitScript(([k, v]) => { if (!sessionStorage.getItem('fait')) { sessionStorage.setItem('fait', '1'); localStorage.setItem(k!, v!); } }, [KEY, old]);
   await page.reload();
   await started(page);
-  const s = await page.evaluate(() => { const { state } = window.clairbois.game; return { coins: state.coins, scierie: state.producers.scierie, workshops: Object.values(state.workshops) }; });
+  const s = await page.evaluate(() => { const { state } = window.clairbois.game; return { coins: state.coins, scierie: state.producers.scierie, workshops: Object.values(state.workshops), operators: { ...state.operators } }; });
+  // Une scierie et des camions déjà automatiques le restent.
+  expect(s.operators).toEqual({ scierie: true, camion: true });
   expect(s.coins).toBeGreaterThanOrEqual(50_000 + 90 + 225 + 110);
   expect(s.scierie).toBe(6);
   expect(s.workshops).toEqual([0, 0, 0, 0, 0, 0]);

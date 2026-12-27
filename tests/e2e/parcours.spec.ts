@@ -1,42 +1,73 @@
-import { chopUntil, expect, open, press, rich, started, test, treePoint } from './jeu';
+import { chopUntil, expect, handRound, open, openTab, press, rich, started, test, treePoint } from './jeu';
 
-test('le tutoriel mène au premier achat puis au premier apprenti, et la partie survit au rechargement', async ({ page }) => {
+test('le tutoriel mène des premiers gestes à une chaîne automatique, et la partie survit au rechargement', async ({ page }) => {
   await open(page);
-  const bubble = page.locator('.bubble p');
+  const bubble = page.locator('.bubble p'), state = <T>(read: () => T) => page.evaluate(read);
+  // Plus aucun bouton Scier ou Vendre : les gestes se font sur les postes.
+  await expect(page.getByRole('button', { name: /^(Scier|Vendre)$/ })).toHaveCount(0);
   await expect(bubble).toHaveText('Touchez cet arbre pour le couper.');
   const start = Date.now();
   await chopUntil(page, () => window.clairbois.game.state.stats.treesFelled >= 1);
-  await expect(bubble).toHaveText(/Sciez votre bois/);
-  await page.locator('#saw').click();
-  await expect(bubble).toHaveText(/Vendez/);
-  await page.locator('#sell').click();
-  await expect(bubble).toHaveText(/hache/);
+  await expect(bubble).toHaveText(/récompense/);
   await page.locator('#goal').click();
-
-  // Boucle à la main jusqu'à la première hache.
-  for (let i = 0; i < 12 && !(await page.evaluate(() => window.clairbois.game.state.coins >= 30)); i++) {
-    await chopUntil(page, () => window.clairbois.game.state.wood >= 12);
-    await page.locator('#saw').click();
-    await page.locator('#sell').click();
-    if (await page.locator('#goal.done').isVisible()) await page.locator('#goal').click();
-  }
-  await page.locator('[data-tab="outils"]').click();
-  await page.locator('.featured .buy').click();
-  await expect.poll(() => page.evaluate(() => window.clairbois.game.state.axe)).toBe(1);
-  expect((Date.now() - start) / 1000).toBeLessThan(30);
-
-  await page.evaluate(() => { window.clairbois.game.state.coins += 60; });
-  await page.locator('[data-tab="equipe"]').click();
+  await expect(bubble).toHaveText(/Embauchez un apprenti/);
+  await openTab(page, 'equipe');
   await page.locator('[data-id="apprenti"] .buy').click();
-  await expect(bubble).toHaveText(/La forêt est à vous/);
+  expect((Date.now() - start) / 1000).toBeLessThan(30);
+  if (await page.locator('#close-sheet').isVisible()) await page.locator('#close-sheet').click();
 
-  const before = await page.evaluate(() => { window.clairbois.save(); const s = window.clairbois.game.state; return { wood: s.stats.woodAllTime, axe: s.axe, n: s.producers.apprenti }; });
+  // Première passe à la main : le poste montre son avancement, puis le camion part.
+  await expect(bubble).toHaveText(/Touchez la scie/);
+  await expect(page.locator('#hire-scierie')).toBeHidden();
+  await page.locator('#work-scierie').click();
+  await expect(page.locator('#work-scierie')).toHaveClass(/busy/);
+  await expect(bubble).toHaveText(/touchez le camion/, { timeout: 8000 });
+  expect(await state(() => window.clairbois.game.state.coins)).toBe(0);
+  await page.locator('#work-camion').click();
+  expect(await state(() => window.clairbois.game.state.coins)).toBeGreaterThan(0);
+  await expect(bubble).toHaveText(/un opérateur prendra la scie/);
+
+  // Un opérateur par poste : la scie d'abord, le quai ensuite.
+  await expect(page.locator('#hire-scierie')).toBeVisible();
+  await expect(page.locator('#hire-camion')).toBeHidden();
+  await page.evaluate(() => { window.clairbois.game.state.coins += 200; });
+  await expect(bubble).toHaveText(/Affectez un opérateur à la scierie/);
+  await page.locator('#hire-scierie').click();
+  await expect(page.locator('#work-scierie')).toBeHidden();
+  await expect(page.locator('#tag-scierie')).toContainText('Niv. 1');
+  await page.evaluate(() => { window.clairbois.game.state.coins += 500; });
+  await page.locator('#hire-camion').click();
+  await expect(page.locator('#tag-camion')).toContainText('1 camion');
+  await expect(bubble).toHaveText(/tourne toute seule/);
+  // Sans plus rien toucher, les pièces rentrent.
+  const coins = await state(() => window.clairbois.game.state.stats.coinsAllTime);
+  await expect.poll(() => state(() => window.clairbois.game.state.stats.coinsAllTime), { timeout: 15_000 }).toBeGreaterThan(coins);
+
+  const read = () => page.evaluate(() => { const s = window.clairbois.game.state; return { wood: s.stats.woodAllTime, n: s.producers.apprenti, operators: { ...s.operators } }; });
+  await page.evaluate(() => window.clairbois.save());
+  const before = await read();
   await page.reload();
   await started(page);
-  const after = await page.evaluate(() => { const s = window.clairbois.game.state; return { wood: s.stats.woodAllTime, axe: s.axe, n: s.producers.apprenti }; });
-  expect(after.axe).toBe(before.axe);
-  expect(after.n).toBe(before.n);
+  const after = await read();
+  expect(after).toMatchObject({ n: before.n, operators: { scierie: true, camion: true } });
   expect(after.wood).toBeGreaterThanOrEqual(before.wood);
+});
+
+test('sans opérateur, chaque poste attend un geste et dit ce qui lui manque', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { window.clairbois.game.state.tutorial = 99; });
+  await page.locator('#work-scierie').click();
+  await expect(page.locator('.floaters .plein', { hasText: 'Pas de bois' })).toBeAttached();
+  await page.locator('#work-camion').click();
+  await expect(page.locator('.floaters .plein', { hasText: 'Pas de planches' })).toBeAttached();
+  await handRound(page, 6);
+  await expect(page.locator('#work-camion')).toHaveClass(/busy/);
+  // Rien ne tourne tout seul : le bois coupé reste au parc.
+  await page.waitForFunction(() => window.clairbois.game.progress('camion') === null, undefined, { timeout: 15_000 });
+  await chopUntil(page, () => window.clairbois.game.state.wood >= 5);
+  const wood = await page.evaluate(() => window.clairbois.game.state.wood);
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => window.clairbois.game.state.wood)).toBe(wood);
 });
 
 test('un arbre tombe, sa pousse repousse, et l\'arroser accélère', async ({ page }) => {
