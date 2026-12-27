@@ -58,6 +58,7 @@ export function achievementText(stat: StatKey, target: number): string {
     case 'axe': return `Hache niveau ${target + 1}`;
     case 'zones': return `${n} zones ouvertes`;
     case 'nursery': return `Pépinière niveau ${n}`;
+    case 'storage': return `${n} agrandissements de stock`;
     case 'upgrades': return `${n} améliorations`;
     case 'playSeconds': return `${formatDuration(target)} de jeu`;
     default: return n;

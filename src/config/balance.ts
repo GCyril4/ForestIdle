@@ -8,6 +8,7 @@ export type ProducerId = 'apprenti' | 'bucheron' | 'scierie' | 'tracteur' | 'cam
 export type Stage = 'bois' | 'planches' | 'vente';
 export type ZoneId = 'clairiere' | 'sapiniere' | 'chenaie' | 'erabliere' | 'sequoias';
 export type SpeciesId = 'bouleau' | 'sapin' | 'chene' | 'erable' | 'sequoia';
+export type StorageId = 'bois' | 'planches';
 export type BonusId = 'ecureuil' | 'champignon' | 'montgolfiere';
 
 /* ------------------------------------------------------------------ Coupe */
@@ -67,6 +68,24 @@ export const PRODUCERS: readonly ProducerDef[] = [
 /** À chacun de ces effectifs, la production du type est multipliée. */
 export const MILESTONES: readonly number[] = [10, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500];
 export const MILESTONE_MULTIPLIER = 2;
+
+/* ------------------------------------------------------------------- Stocks */
+
+export interface StorageDef { id: StorageId; name: string; feeds: ProducerId; cost: number; growth: number }
+/**
+ * Place = (base + hits coups de hache + seconds de travail des machines) × (1 + niveau × capacityPerLevel).
+ * Un stock plein bloque l'étape d'avant : plus de bois coupé, ou plus de sciage.
+ */
+export const STORAGE = {
+  base: 25, hits: 25, seconds: 10,
+  capacityPerLevel: 0.5,
+  /** Vitesse gagnée par les machines que ce stock alimente. */
+  speedPerLevel: 0.05,
+};
+export const STORAGES: readonly StorageDef[] = [
+  { id: 'bois', name: 'Parc à bois', feeds: 'scierie', cost: 90, growth: 2.5 },
+  { id: 'planches', name: 'Dépôt de planches', feeds: 'camion', cost: 110, growth: 2.5 },
+];
 
 /* -------------------------------------------------------------------- Zones */
 
@@ -182,7 +201,7 @@ export const BONUS = {
 
 export const PRESTIGE = {
   /** graines = (pièces gagnées dans la partie / divisor) ^ exponent */
-  divisor: 350_000, exponent: 0.25,
+  divisor: 2_200_000, exponent: 0.25,
   /** Gain minimal pour pouvoir replanter une nouvelle forêt. */
   minSeeds: 10,
   /** Bonus permanent de production et de coupe par graine gagnée. */
@@ -218,7 +237,7 @@ export const ACHIEVEMENT_BONUS = 0.02;
 
 export type StatKey =
   | 'taps' | 'treesFelled' | 'treesTended' | 'crits' | 'bonuses' | 'coinsAllTime' | 'woodAllTime' | 'planksAllTime'
-  | 'prestiges' | 'seedsTotal' | 'axe' | 'zones' | 'nursery' | 'upgrades' | 'playSeconds'
+  | 'prestiges' | 'seedsTotal' | 'axe' | 'zones' | 'nursery' | 'storage' | 'upgrades' | 'playSeconds'
   | `producer:${ProducerId}`;
 
 export interface AchievementDef { id: string; name: string; stat: StatKey; target: number }
@@ -255,6 +274,8 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   { id: 'zone2', name: 'Au pays des géants', stat: 'zones', target: 5 },
   { id: 'nurs1', name: 'Pépiniériste', stat: 'nursery', target: 5 },
   { id: 'nurs2', name: 'Forêt généreuse', stat: 'nursery', target: 15 },
+  { id: 'stock1', name: 'Bien rangé', stat: 'storage', target: 6 },
+  { id: 'stock2', name: 'Maître des stocks', stat: 'storage', target: 30 },
   { id: 'axe1', name: 'Belle lame', stat: 'axe', target: 3 },
   { id: 'axe2', name: "Forgée à l'aurore", stat: 'axe', target: 6 },
   { id: 'upg1', name: 'Bricoleur', stat: 'upgrades', target: 10 },
@@ -276,6 +297,7 @@ export const GOALS: readonly GoalDef[] = [
   { id: 'g4', name: 'Embauchez un apprenti', stat: 'producer:apprenti', target: 1, coins: 25, seconds: 0 },
   { id: 'g5', name: 'Touchez 3 pousses pour les arroser', stat: 'treesTended', target: 3, coins: 40, seconds: 0 },
   { id: 'g6', name: 'Ayez 5 apprentis', stat: 'producer:apprenti', target: 5, coins: 120, seconds: 0 },
+  { id: 'g6b', name: 'Agrandissez un stock', stat: 'storage', target: 1, coins: 150, seconds: 0 },
   { id: 'g7', name: 'Construisez une scierie', stat: 'producer:scierie', target: 1, coins: 200, seconds: 30 },
   { id: 'g8', name: 'Embauchez un bûcheron', stat: 'producer:bucheron', target: 1, coins: 250, seconds: 30 },
   { id: 'g9', name: 'Ouvrez la pépinière', stat: 'nursery', target: 1, coins: 250, seconds: 30 },

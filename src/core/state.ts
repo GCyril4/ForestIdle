@@ -1,9 +1,9 @@
 import {
   AXES, PERKS, PRODUCERS, SPECIES, ZONES,
-  type BonusId, type PerkId, type ProducerId, type ZoneId,
+  type BonusId, type PerkId, type ProducerId, type StorageId, type ZoneId,
 } from '../config/balance';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export interface TreeState {
   /** Coups restants avant la chute. */
@@ -34,6 +34,8 @@ export interface GameState {
   zones: ZoneId[];
   zone: ZoneId;
   nursery: number;
+  /** Niveau d'agrandissement de chaque stock. */
+  storage: Record<StorageId, number>;
   trees: Record<ZoneId, TreeState[]>;
   run: { coins: number; seconds: number };
   stats: Stats;
@@ -78,6 +80,7 @@ export function createState(now: number): GameState {
     zones: ['clairiere'],
     zone: 'clairiere',
     nursery: 0,
+    storage: { bois: 0, planches: 0 },
     trees: freshTrees(),
     run: { coins: 0, seconds: 0 },
     stats: {

@@ -1,17 +1,18 @@
 import {
   ACHIEVEMENTS, AXES, BONUS, CHOP, CRAFT, GOALS, OFFLINE, PERKS, PRESTIGE, ZONES,
-  type AchievementDef, type BonusId, type GoalDef, type PerkId, type ProducerId, type ZoneId,
+  type AchievementDef, type BonusId, type GoalDef, type PerkId, type ProducerId, type StorageId, type ZoneId,
 } from '../config/balance';
 import {
   computeRates, isMet, nextZone, nurseryCost, perkCost, producerCost, rewardIncome, seedsFor,
-  speciesOf, statValue, upgradeDef, zoneCost, type Rates,
+  speciesOf, statValue, storageCost, upgradeDef, zoneCost, type Rates,
 } from './economy';
 import { createState, emptyProducers, freshTrees, hitsFor, type GameState } from './state';
 
-export type PurchaseKind = 'axe' | 'producer' | 'upgrade' | 'zone' | 'nursery' | 'perk';
+export type PurchaseKind = 'axe' | 'producer' | 'upgrade' | 'zone' | 'nursery' | 'storage' | 'perk';
 
 export interface GameEvents {
-  chop: { zone: ZoneId; tree: number; wood: number; crit: boolean; felled: boolean };
+  /** wood : bois réellement rangé. full : une partie n'a pas trouvé de place. */
+  chop: { zone: ZoneId; tree: number; wood: number; crit: boolean; felled: boolean; full: boolean };
   tend: { zone: ZoneId; tree: number };
   grown: { zone: ZoneId; tree: number };
   saw: { wood: number; planks: number };
@@ -26,7 +27,11 @@ export interface GameEvents {
   reset: Record<string, never>;
 }
 
-export interface OfflineReport { seconds: number; counted: number; efficiency: number; wood: number; planks: number; coins: number }
+export interface OfflineReport {
+  seconds: number; counted: number; efficiency: number; wood: number; planks: number; coins: number;
+  /** Stock qui a arrêté l'équipe, quand la machine qui le vide n'existe pas encore. */
+  stopped: StorageId | null;
+}
 
 type Handler<K extends keyof GameEvents> = (payload: GameEvents[K]) => void;
 
@@ -41,6 +46,8 @@ export class Game {
   private slowTimer = 0;
   /** Pièces gagnées automatiquement par seconde, mesurées puis lissées. */
   income = 0;
+  /** Débits automatiques mesurés puis lissés : bois rangé, bois scié et planches vendues par seconde. */
+  readonly flow = { cut: 0, sawn: 0, sold: 0 };
 
   constructor(state?: GameState, private rng: () => number = Math.random) {
     this.state = state ?? createState(Date.now());
@@ -68,7 +75,7 @@ export class Game {
   load(state: GameState): void {
     this.state = state;
     this.invalidate();
-    this.income = 0;
+    this.stopFlow();
     this.emit('reset', {});
   }
 
@@ -81,9 +88,10 @@ export class Game {
     s.stats.playSeconds += dt;
 
     const before = s.coins;
-    this.produce(dt, 1);
-    const rate = (s.coins - before) / dt;
-    this.income += (rate - this.income) * Math.min(1, dt * 2);
+    const made = this.produce(dt, 1);
+    const k = Math.min(1, dt * 2);
+    this.income += ((s.coins - before) / dt - this.income) * k;
+    for (const key of ['cut', 'sawn', 'sold'] as const) this.flow[key] += (made[key] / dt - this.flow[key]) * k;
 
     this.tickBoosts(dt);
     this.tickTrees(dt);
@@ -93,18 +101,44 @@ export class Game {
     if (this.slowTimer <= 0) { this.slowTimer = 0.5; this.checkAchievements(); }
   }
 
-  private produce(dt: number, efficiency: number): void {
-    const s = this.state, r = this.rates;
-    this.gainWood(r.wood * dt * efficiency);
-    const sawn = Math.min(s.wood, r.saw * dt * efficiency);
-    s.wood -= sawn;
-    this.gainPlanks(sawn * r.plankYield);
-    const sold = Math.min(s.planks, r.sell * dt * efficiency);
-    s.planks -= sold;
-    this.gainCoins(sold * r.plankPrice);
+  /**
+   * La machine qui vide ce stock travaille-t-elle ? Comparé à ce qui peut lui arriver, pas à sa capacité :
+   * une scierie bien plus rapide que la coupe garde un stock à zéro, mais elle tourne.
+   */
+  draining(id: StorageId): boolean {
+    const { wood, saw, sell, plankYield } = this.rates;
+    const sawn = Math.min(saw, wood || saw);
+    return id === 'bois' ? this.flow.sawn > sawn * 0.02 : this.flow.sold > Math.min(sell, sawn * plankYield || sell) * 0.02;
   }
 
-  private gainWood(n: number): void { this.state.wood += n; this.state.stats.woodAllTime += n; }
+  private stopFlow(): void { this.income = this.flow.cut = this.flow.sawn = this.flow.sold = 0; }
+
+  /**
+   * Fait travailler toute la chaîne pendant dt. Les trois étapes avancent ensemble : ce qui part
+   * libère de la place pour ce qui arrive, donc le résultat ne dépend pas de la durée du pas.
+   */
+  private produce(dt: number, efficiency: number): { cut: number; sawn: number; sold: number } {
+    const s = this.state, r = this.rates, time = dt * efficiency;
+    const offered = r.wood * time, sellable = r.sell * time;
+    const plankRoom = Math.max(0, r.plankCap - s.planks + sellable);
+    const sawn = Math.min(s.wood + offered, r.saw * time, plankRoom / r.plankYield);
+    const cut = Math.min(offered, Math.max(0, r.woodCap - s.wood + sawn));
+    s.wood = Math.max(0, s.wood + cut - sawn);
+    s.stats.woodAllTime += cut;
+    this.gainPlanks(sawn * r.plankYield);
+    const sold = Math.min(s.planks, sellable);
+    s.planks -= sold;
+    this.gainCoins(sold * r.plankPrice);
+    return { cut, sawn, sold };
+  }
+
+  /** Range du bois coupé à la main. Renvoie ce qui a trouvé de la place. */
+  private storeWood(n: number): number {
+    const kept = Math.min(n, Math.max(0, this.rates.woodCap - this.state.wood));
+    this.state.wood += kept;
+    this.state.stats.woodAllTime += kept;
+    return kept;
+  }
   private gainPlanks(n: number): void { this.state.planks += n; this.state.stats.planksAllTime += n; }
   private gainCoins(n: number): void {
     this.state.coins += n; this.state.run.coins += n; this.state.stats.coinsAllTime += n;
@@ -222,14 +256,23 @@ export class Game {
       s.stats.treesFelled++;
     }
     if (crit) s.stats.crits++;
-    this.gainWood(wood);
-    this.emit('chop', { zone, tree: index, wood, crit, felled });
+    const kept = this.storeWood(wood);
+    this.emit('chop', { zone, tree: index, wood: kept, crit, felled, full: kept < wood });
   }
 
-  /** Volume traité par un appui sur Scier. */
+  /** Remplissage d'un stock, de 0 à 1. Peut dépasser 1 juste après la fin d'un bonus. */
+  fill(id: StorageId): number {
+    const s = this.state, r = this.rates;
+    return id === 'bois' ? s.wood / r.woodCap : s.planks / r.plankCap;
+  }
+  isFull(id: StorageId): boolean { return this.fill(id) > 0.995; }
+
+  /** Volume traité par un appui sur Scier, selon le bois et la place restante pour les planches. */
   sawBatch(): number {
-    const cap = Math.max(this.woodPerHit(this.bestZone()) * CRAFT.manualHits, this.rates.saw * CRAFT.manualSeconds);
-    return Math.min(this.state.wood, Math.ceil(cap));
+    const r = this.rates;
+    const cap = Math.max(this.woodPerHit(this.bestZone()) * CRAFT.manualHits, r.saw * CRAFT.manualSeconds);
+    const room = Math.max(0, r.plankCap - this.state.planks) / r.plankYield;
+    return Math.min(this.state.wood, Math.ceil(cap), room);
   }
 
   /** Volume traité par un appui sur Vendre. */
@@ -309,6 +352,12 @@ export class Game {
     return this.bought('nursery', String(this.state.nursery));
   }
 
+  buyStorage(id: StorageId, amount = 1): boolean {
+    if (amount < 1 || !this.pay(storageCost(id, this.state.storage[id], amount))) return false;
+    this.state.storage[id] += amount;
+    return this.bought('storage', id, amount);
+  }
+
   buyPerk(id: PerkId): boolean {
     const s = this.state, cost = perkCost(s, id);
     if (cost === null || s.seeds < cost) return false;
@@ -347,13 +396,14 @@ export class Game {
     s.zones = [ZONES[0]!.id];
     s.zone = ZONES[0]!.id;
     s.nursery = 0;
+    s.storage = { bois: 0, planches: 0 };
     s.trees = freshTrees(s.axe);
     s.run = { coins: 0, seconds: 0 };
     s.boosts = { frenzy: 0, boost: 0 };
     s.bonus = null;
     s.bonusTimer = BONUS.firstDelay;
     this.giveFriends(s.perks.amis);
-    this.income = 0;
+    this.stopFlow();
     this.invalidate();
     this.checkAchievements();
     this.emit('prestige', { seeds });
@@ -416,6 +466,7 @@ export class Game {
     return {
       seconds: elapsed, counted, efficiency,
       wood: s.wood - before.wood, planks: s.planks - before.planks, coins: s.coins - before.coins,
+      stopped: this.rates.saw === 0 && this.isFull('bois') ? 'bois' : this.rates.sell === 0 && this.isFull('planches') ? 'planches' : null,
     };
   }
 }

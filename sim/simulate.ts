@@ -14,6 +14,7 @@ for (const profile of PROFILES) {
   console.log(`\n=== Profil ${profile.name} (${profile.tapsPerSecond} touches/s, ${profile.activeLate * 100} % du temps) ===`);
   console.log(`premier achat ${time(r.firstPurchase)}, premier ouvrier ${time(r.firstAutomation)}, prestige possible ${time(r.firstPrestige)}`);
   console.log(`plus longue attente entre deux achats : ${time(r.longestWait.seconds)} (à ${time(r.longestWait.at)})`);
+  console.log(`parc à bois plein ${Math.round((r.fullSeconds / (80 * 60)) * 100)} % du temps, stocks niveau ${s.storage.bois} et ${s.storage.planches}`);
   console.log(`à 80 min : ${formatNumber(s.run.coins)} pièces gagnées, ${s.upgrades.length} améliorations, ${s.zones.length} zones, hache ${s.axe}`);
   if (detail) for (const e of r.events) console.log(`  ${time(e.t).padStart(12)}  ${e.label}`);
   if (profile.name === 'normal') {

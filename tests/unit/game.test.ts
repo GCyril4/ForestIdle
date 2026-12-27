@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ACHIEVEMENT_BONUS, AXES, BONUS, CHOP, CRAFT, OFFLINE, PRESTIGE, SPECIES } from '../../src/config/balance';
-import { coinsForSeeds, computeRates, producerCost } from '../../src/core/economy';
+import { ACHIEVEMENT_BONUS, ACHIEVEMENTS, AXES, BONUS, CHOP, CRAFT, OFFLINE, PRESTIGE, SPECIES, STORAGE } from '../../src/config/balance';
+import { coinsForSeeds, computeRates, producerCost, steadyIncome, storageCost } from '../../src/core/economy';
 import { Game } from '../../src/core/game';
 import { createState } from '../../src/core/state';
 
@@ -72,6 +72,115 @@ describe('scier et vendre', () => {
     expect(stats.planksAllTime).toBeCloseTo(stats.woodAllTime - wood, 5);
     expect(stats.coinsAllTime).toBeCloseTo((stats.planksAllTime - planks) * CRAFT.plankPrice, 5);
     expect(stats.coinsAllTime).toBeGreaterThan(0);
+  });
+});
+
+describe('stocks', () => {
+  const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 10; i++) g.tick(0.1); };
+  it('le parc à bois plein n\'accepte plus rien, et le coup le signale', () => {
+    const g = newGame();
+    const cap = g.rates.woodCap;
+    expect(cap).toBe(STORAGE.base + STORAGE.hits);
+    g.state.wood = cap - 0.5;
+    const seen: { wood: number; full: boolean }[] = [];
+    g.on('chop', (e) => seen.push({ wood: e.wood, full: e.full }));
+    g.hit('clairiere', 0);
+    g.hit('clairiere', 0);
+    expect(seen).toEqual([{ wood: 0.5, full: true }, { wood: 0, full: true }]);
+    expect(g.state.wood).toBe(cap);
+    expect(g.isFull('bois')).toBe(true);
+    // L'arbre est quand même entamé : le geste n'est jamais ignoré.
+    expect(g.state.trees.clairiere[0]!.hp).toBe(SPECIES.bouleau.hits - 2);
+  });
+  it('un stock de planches plein bloque le sciage, à la main comme en automatique', () => {
+    const g = newGame();
+    Object.assign(g.state.producers, { apprenti: 5, scierie: 3 });
+    g.invalidate();
+    run(g, 400);
+    expect(g.state.planks).toBeCloseTo(g.rates.plankCap, 6);
+    expect(g.state.wood).toBeCloseTo(g.rates.woodCap, 6);
+    expect(g.sawBatch()).toBeLessThan(1);
+    expect(g.saw()).toBe(0);
+    expect(g.flow.sawn).toBeLessThan(0.01);
+    g.sell();
+    expect(g.saw()).toBeGreaterThan(0);
+  });
+  it('un appui sur Scier ne déborde jamais du dépôt', () => {
+    const g = newGame();
+    g.state.wood = g.rates.woodCap;
+    g.state.planks = g.rates.plankCap - 7;
+    expect(g.saw()).toBe(7);
+    expect(g.state.planks).toBe(g.rates.plankCap);
+  });
+  it('agrandir un stock ajoute de la place et de la vitesse', () => {
+    const g = newGame();
+    g.state.producers.scierie = 4;
+    g.state.coins = 1e6;
+    g.invalidate();
+    const { woodCap, plankCap, saw } = g.rates;
+    expect(g.buyStorage('bois', 2)).toBe(true);
+    expect(g.state.coins).toBe(1e6 - storageCost('bois', 0, 2));
+    expect(g.rates.saw).toBeCloseTo(saw * (1 + 2 * STORAGE.speedPerLevel));
+    expect(g.rates.woodCap).toBeGreaterThan(woodCap * (1 + 2 * STORAGE.capacityPerLevel) - 2);
+    expect(g.rates.plankCap).toBe(plankCap);
+  });
+  it('la hache, les scieries et les camions agrandissent aussi les stocks', () => {
+    const s = createState(0), base = computeRates(s);
+    s.producers.scierie = 3;
+    expect(computeRates(s).woodCap).toBeGreaterThan(base.woodCap);
+    s.producers.camion = 3;
+    expect(computeRates(s).plankCap).toBeGreaterThan(base.plankCap);
+    s.producers.scierie = s.producers.camion = 0;
+    s.axe = 2;
+    expect(computeRates(s).woodCap).toBeGreaterThan(base.woodCap);
+  });
+  it('un vieux stock trop grand est conservé, puis se vide', () => {
+    const g = newGame();
+    Object.assign(g.state.producers, { apprenti: 1, scierie: 2, camion: 3 });
+    g.state.wood = 5000;
+    g.invalidate();
+    g.tick(0.1);
+    expect(g.state.wood).toBeGreaterThan(4990);
+    expect(g.state.wood).toBeLessThan(5000);
+    run(g, 1200);
+    expect(g.state.wood).toBeLessThan(g.rates.woodCap);
+  });
+  it('le résultat ne dépend pas de la durée du pas', () => {
+    const make = () => { const g = newGame(); Object.assign(g.state.producers, { apprenti: 30, scierie: 6, camion: 4 }); g.state.achievements = ACHIEVEMENTS.map((a) => a.id); g.invalidate(); return g; };
+    const fine = make(), coarse = make();
+    run(fine, 600);
+    for (let i = 0; i < 30; i++) coarse.tick(20);
+    expect(coarse.state.coins / fine.state.coins).toBeCloseTo(1, 1);
+  });
+  it('un stock plein ne coupe pas les gains hors ligne d\'une chaîne complète', () => {
+    const g = newGame();
+    Object.assign(g.state.producers, { apprenti: 40, scierie: 3, camion: 9 });
+    g.invalidate();
+    const steady = steadyIncome(g.rates) * 8 * 3600 * g.rates.offline;
+    const report = g.catchUp(8 * 3600)!;
+    expect(report.coins / steady).toBeCloseTo(1, 1);
+    expect(report.stopped).toBeNull();
+  });
+  it('sait si une machine travaille, même quand son stock reste à zéro', () => {
+    const g = newGame();
+    Object.assign(g.state.producers, { apprenti: 1, scierie: 60, camion: 60 });
+    g.invalidate();
+    for (let i = 0; i < 40; i++) g.tick(0.1);
+    expect(g.state.wood).toBeLessThan(1);
+    expect(g.flow.sawn / g.rates.saw).toBeLessThan(0.01);
+    expect([g.draining('bois'), g.draining('planches')]).toEqual([true, true]);
+    g.state.producers.apprenti = 0;
+    g.invalidate();
+    for (let i = 0; i < 60; i++) g.tick(0.1);
+    expect([g.draining('bois'), g.draining('planches')]).toEqual([false, false]);
+  });
+  it('hors ligne, sans camion, l\'équipe s\'arrête quand tout est plein', () => {
+    const g = newGame();
+    Object.assign(g.state.producers, { apprenti: 10, scierie: 2 });
+    g.invalidate();
+    const report = g.catchUp(8 * 3600)!;
+    expect(report).toMatchObject({ coins: 0, stopped: 'planches' });
+    expect(report.planks).toBeCloseTo(g.rates.plankCap, 4);
   });
 });
 
@@ -175,11 +284,11 @@ describe('prestige', () => {
     const s = g.state;
     s.run.coins = coinsForSeeds(PRESTIGE.minSeeds) * 1.01;
     Object.assign(s.producers, { apprenti: 50 });
-    s.coins = 1e9; s.axe = 4; s.upgrades = ['pierre']; s.zones = ['clairiere', 'sapiniere']; s.nursery = 5;
+    s.coins = 1e9; s.axe = 4; s.upgrades = ['pierre']; s.zones = ['clairiere', 'sapiniere']; s.nursery = 5; s.storage = { bois: 4, planches: 3 };
     s.achievements = ['taps1'];
     g.invalidate();
     expect(g.prestige()).toBe(PRESTIGE.minSeeds);
-    expect(s).toMatchObject({ coins: 0, axe: 0, upgrades: [], zones: ['clairiere'], nursery: 0, seeds: PRESTIGE.minSeeds, seedsTotal: PRESTIGE.minSeeds });
+    expect(s).toMatchObject({ coins: 0, axe: 0, upgrades: [], zones: ['clairiere'], nursery: 0, storage: { bois: 0, planches: 0 }, seeds: PRESTIGE.minSeeds, seedsTotal: PRESTIGE.minSeeds });
     expect(s.producers.apprenti).toBe(0);
     expect(s.achievements).toContain('taps1');
     expect(s.achievements).toContain('pres1');

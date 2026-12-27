@@ -1,8 +1,8 @@
 import {
-  AXES, PRODUCERS, UPGRADES, type ProducerId, type Stage,
+  AXES, PRODUCERS, STORAGES, UPGRADES, type ProducerId, type Stage,
 } from '../src/config/balance';
 import {
-  bottleneck, isMet, milestoneMultiplier, nextZone, nurseryCost, producerCost, producerDef, steadyIncome, zoneCost,
+  bottleneck, isMet, milestoneMultiplier, nextZone, nurseryCost, producerCost, producerDef, steadyIncome, storageCost, zoneCost,
 } from '../src/core/economy';
 import { Game } from '../src/core/game';
 import { createState } from '../src/core/state';
@@ -35,6 +35,8 @@ export const PROFILES: readonly Profile[] = [
   { name: 'tranquille', tapsPerSecond: 2.5, activeEarly: 0.6, activeLate: 0.1, decisionSeconds: 10, bonusCatch: 0.3 },
 ];
 
+/** Temps de réaction quand un stock se remplit pendant la coupe. */
+const FULL_REACTION = 1.2;
 /** Part des touches données aux jeunes pousses. */
 const TEND_SHARE = 0.1;
 
@@ -44,6 +46,8 @@ export interface Milestones {
   firstAutomation: number | null;
   firstPrestige: number | null;
   events: { t: number; label: string }[];
+  /** Secondes passées avec le parc à bois plein. */
+  fullSeconds: number;
   /** Plus longue attente entre deux achats, et quand. */
   longestWait: { seconds: number; at: number };
   game: Game;
@@ -57,10 +61,10 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
   const game = new Game(createState(0), rng);
   const out: Milestones = {
     profile: profile.name, firstPurchase: null, firstAutomation: null, firstPrestige: null,
-    events: [], longestWait: { seconds: 0, at: 0 }, game,
+    events: [], fullSeconds: 0, longestWait: { seconds: 0, at: 0 }, game,
   };
   const dt = 0.1;
-  let t = 0, tapDebt = 0, nextDecision = 0, lastBuy = 0, treeCursor = 0, craftTimer = 0, prestiges = 0;
+  let t = 0, tapDebt = 0, nextDecision = 0, lastBuy = 0, treeCursor = 0, craftTimer = 0, fullFor = 0, prestiges = 0;
   const log = (label: string) => out.events.push({ t, label });
   game.on('buy', (e) => {
     out.firstPurchase ??= t;
@@ -82,8 +86,11 @@ export function play(profile: Profile, seconds: number, opts: { seed?: number; p
     const early = s.run.seconds < 300 && prestiges === 0;
     tapDebt += profile.tapsPerSecond * (early ? profile.activeEarly : profile.activeLate) * dt;
     craftTimer -= dt;
-    // Comme un vrai joueur, il interrompt la coupe pour scier et vendre.
-    if (craftTimer <= 0 && (game.sawBatch() >= 1 || game.sellBatch() >= 1)) {
+    const full = game.isFull('bois');
+    if (full) out.fullSeconds += dt;
+    fullFor = full && tapDebt > 0 ? fullFor + dt : 0;
+    // Comme un vrai joueur, il interrompt la coupe pour scier et vendre, plus tôt si le stock est plein.
+    if ((craftTimer <= 0 || fullFor > FULL_REACTION) && (game.sawBatch() >= 1 || game.sellBatch() >= 1)) {
       const tapBatch = game.woodPerHit(game.bestZone()) * 8;
       if (s.wood >= tapBatch || s.planks >= 1) {
         if (game.sawBatch() >= 1) { game.saw(); tapDebt -= 1.5; }
@@ -167,6 +174,11 @@ function listOptions(game: Game): Option[] {
   if (axe) add('hache', axe.cost, tapIncome * (axe.power / AXES[s.axe]!.power - 1), () => game.buyAxe());
   const zone = nextZone(s);
   if (zone) add(zone.id, zoneCost(s, zone.id), income * (zone.production - 1) + tapIncome, () => game.buyZone(zone.id));
+  for (const d of STORAGES) {
+    const stage = producerDef(d.feeds).stage;
+    const speed = r.producers[d.feeds] > 0 && stage === slow ? income * 0.05 : income * 0.01;
+    add(`stock ${d.id}`, storageCost(d.id, s.storage[d.id]), speed + (game.isFull(d.id) ? tapIncome * 0.25 : tapIncome * 0.03), () => game.buyStorage(d.id));
+  }
   add('pépinière', nurseryCost(s.nursery), income * 0.06, () => game.buyNursery());
   for (const u of UPGRADES) {
     if (s.upgrades.includes(u.id) || !isMet(s, u.requires)) continue;

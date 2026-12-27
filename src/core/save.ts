@@ -1,5 +1,5 @@
 import {
-  AXES, GOALS, PERKS, PRODUCERS, UPGRADES, ZONES, type BonusId, type PerkId, type ProducerId, type ZoneId,
+  AXES, GOALS, PERKS, PRODUCERS, STORAGES, UPGRADES, ZONES, type BonusId, type PerkId, type ProducerId, type ZoneId,
 } from '../config/balance';
 import { createState, hitsFor, SAVE_VERSION, type GameState } from './state';
 
@@ -18,6 +18,8 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     const settings = isObject(raw.settings) ? raw.settings : {};
     return { ...raw, settings: { ...settings, muted: settings.sound === false } };
   },
+  // v2 : stocks sans limite. L'objectif « Agrandissez un stock » s'insère en 7e place.
+  2: (raw) => ({ ...raw, goal: typeof raw.goal === 'number' && raw.goal >= 6 ? raw.goal + 1 : raw.goal }),
 };
 
 function isObject(v: unknown): v is Raw { return typeof v === 'object' && v !== null && !Array.isArray(v); }
@@ -51,6 +53,8 @@ export function parseState(input: unknown, now: number): GameState {
   s.zones = ZONES.filter((z, i) => i === 0 || zones.includes(z.id)).map((z) => z.id);
   s.zone = s.zones.includes(raw.zone as ZoneId) ? (raw.zone as ZoneId) : 'clairiere';
   s.nursery = int(raw.nursery, 0);
+  const storage = isObject(raw.storage) ? raw.storage : {};
+  for (const d of STORAGES) s.storage[d.id] = int(storage[d.id], 0);
   const trees = isObject(raw.trees) ? raw.trees : {};
   for (const z of ZONES) {
     const list = Array.isArray(trees[z.id]) ? (trees[z.id] as unknown[]) : [];

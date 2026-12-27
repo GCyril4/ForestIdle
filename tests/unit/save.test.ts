@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GOALS } from '../../src/config/balance';
 import { Game } from '../../src/core/game';
 import { BACKUP_KEY, exportSave, importSave, parseState, readSave, SAVE_KEY, writeSave, type Storage } from '../../src/core/save';
 import { createState, SAVE_VERSION } from '../../src/core/state';
@@ -10,7 +11,7 @@ function memory(): Storage & { data: Map<string, string> } {
 function played() {
   const g = new Game(createState(0), () => 0.5);
   g.state.coins = 5e6;
-  g.buyAxe(); g.buyProducer('apprenti', 12); g.buyUpgrade('pierre'); g.buyZone('sapiniere'); g.buyNursery();
+  g.buyAxe(); g.buyProducer('apprenti', 12); g.buyUpgrade('pierre'); g.buyZone('sapiniere'); g.buyNursery(); g.buyStorage('bois', 2);
   for (let i = 0; i < 7; i++) g.hit('clairiere', 2);
   g.tick(3);
   return g.state;
@@ -42,6 +43,14 @@ describe('sauvegarde', () => {
     expect(s.version).toBe(SAVE_VERSION);
     expect(s.coins).toBe(42);
     expect(s.settings.muted).toBe(true);
+  });
+  it('migre une sauvegarde de version 2 sans rien perdre des stocks ni sauter d\'objectif', () => {
+    const { storage: _, ...v2 } = { ...createState(0), version: 2, wood: 9e6, planks: 4e6, goal: 6 };
+    const s = parseState(JSON.parse(JSON.stringify(v2)), 0);
+    expect(s).toMatchObject({ version: SAVE_VERSION, wood: 9e6, planks: 4e6, storage: { bois: 0, planches: 0 } });
+    expect(GOALS[s.goal]!.id).toBe('g7');
+    expect(parseState({ ...v2, goal: 3 }, 0).goal).toBe(3);
+    expect(parseState({ ...v2, goal: 25 }, 0).goal).toBe(GOALS.length);
   });
   it('corrige les valeurs absurdes', () => {
     const s = parseState({ version: SAVE_VERSION, coins: -5, wood: 'x', axe: 99, producers: { apprenti: null }, zones: ['mars'], zone: 'mars', trees: 3 }, 0);
