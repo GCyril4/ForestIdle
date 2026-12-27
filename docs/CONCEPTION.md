@@ -6,10 +6,12 @@ on vend, on améliore, puis on replante une nouvelle forêt plus généreuse.
 
 ## Boucle
 1. **Couper** : toucher un arbre donne du bois à chaque coup, plus un bonus à la chute.
-2. **Scier** : le bois devient des planches (bouton, puis scieries).
-3. **Vendre** : les planches deviennent des pièces (bouton, puis camions).
+2. **Scier** : toucher la scie change le bois en planches, puis un opérateur s'en charge.
+3. **Livrer** : toucher le camion vend les planches, puis un opérateur logistique s'en charge.
 4. **Améliorer** : haches, équipe, améliorations, zones, pépinière.
 5. **Replanter** : prestige « Nouvelle forêt », contre des graines d'or permanentes.
+
+Chaque étape suit le même apprentissage : je le fais, je confie le poste, je l'améliore.
 
 La chaîne bois > planches > pièces a trois débits. Le plus lent limite le revenu :
 c'est la décision principale du joueur, et l'interface désigne le maillon à renforcer.
@@ -26,6 +28,7 @@ retirer à la chaîne.
 |---|---|
 | Haches | 7 niveaux |
 | Équipe | apprenti, bûcheron, tracteur, abatteuse (bois) ; scierie (planches) ; camion (vente) |
+| Opérateurs | un pour la scierie, un pour le quai : le poste tourne alors tout seul |
 | Scierie | scie à bras (1), scie battante (10), tapis (25), grande scierie (50), deuxième scierie (100) |
 | Stocks | parc à bois et dépôt de planches, agrandis par les niveaux de la scierie |
 | Ateliers | broyeur d'écorce, palettes, granulés, nichoirs, cabane à sucre, jouets : 10 niveaux chacun |
@@ -39,18 +42,27 @@ retirer à la chaîne.
 | Objectifs | une suite guidée avec récompenses, puis des succès permanents |
 
 ## Rythme visé (vérifié par `npm run sim`)
-Premier achat < 30 s, premier ouvrier < 3 min, premier prestige entre 45 et 60 min.
+Premier achat < 30 s, premier ouvrier < 3 min, chaîne automatique < 5 min, premier prestige entre 45 et 60 min.
 
 ## Écran
-- **Mobile 360x800** : pièces en haut, scène au centre avec une bulle sur chaque stock, gros boutons
-  Scier et Vendre, puis onglets en bas. Les panneaux montent du bas et laissent la scène visible.
-- **Fiche d'un bâtiment** : on la fait apparaître en touchant un stock, la scierie ou un atelier.
+- **Mobile 360x800** : pièces en haut, scène au centre, onglets en bas. Les panneaux montent du bas et
+  laissent la scène visible.
+- **Postes** : un bouton rond sur la scie et sur le camion, avec un anneau d'avancement. Une fois
+  l'opérateur en place, une plaque discrète le remplace (niveau, flèche si une amélioration est abordable).
+- **Stocks** : une bulle avec sa jauge sur chaque tas.
+- **Fiche d'un bâtiment** : débit, unités et bouton d'achat, en touchant un poste, un stock ou un atelier.
 - **Desktop** : scène large à gauche, panneau permanent à droite.
 
 ## Monde
 Un bloc de terrain carré posé comme un diorama, vu en isométrique. Le camp est au centre,
 les 4 zones autour, la forêt sauvage remplit le reste. Une zone verrouillée est couverte de
 forêt dense qui s'écarte au déblocage.
+
+Le camp suit un plan lisible d'un coup d'œil :
+```
+  forêt > sentier > parc à bois > scie > dépôt > quai > rue > pont couvert
+                        ateliers le long de la cour, maisons le long de la rue
+```
 
 Devant la scierie, une chaîne animée relie les deux stocks : tas de bois, scie, tas de planches.
 Elle avance, ralentit ou se bloque comme la partie, et change d'allure avec la scierie. Tous les

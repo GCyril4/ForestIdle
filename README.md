@@ -1,12 +1,14 @@
 # Clairbois
 
-Un jeu idle forestier en low poly. Coupez du bois, sciez-le, vendez les planches, ouvrez des ateliers et regardez votre clairière devenir un village. Il se joue dans le navigateur, sur téléphone et ordinateur, s'installe comme une application et fonctionne hors ligne.
+Un jeu idle forestier en low poly. Coupez du bois, faites tourner la scie, envoyez le camion, confiez chaque poste à un opérateur et regardez votre clairière devenir un village. Il se joue dans le navigateur, sur téléphone et ordinateur, s'installe comme une application et fonctionne hors ligne.
 
 ![Le village sur ordinateur](docs/captures/bureau-1-village.webp)
 
 | Début | Village | Équipe | Outils | Érablière | Nuit |
 | --- | --- | --- | --- | --- | --- |
 | ![](docs/captures/mobile-1-debut.webp) | ![](docs/captures/mobile-2-village.webp) | ![](docs/captures/mobile-3-equipe.webp) | ![](docs/captures/mobile-4-outils.webp) | ![](docs/captures/mobile-5-erabliere.webp) | ![](docs/captures/mobile-6-nuit.webp) |
+
+Au début, on fait tout soi-même : toucher un arbre, la scie, puis le camion. Un apprenti, un opérateur de scierie et un opérateur logistique prennent ensuite le relais, et il reste à faire grandir l'exploitation.
 
 La scierie change d'allure avec son niveau : scie à bras, scie battante (10), scierie à tapis (25), grande scierie (50), puis une deuxième scierie (100). Chaque niveau scie plus vite et agrandit les stocks. Six ateliers facultatifs valorisent les restes et les planches : paillis, palettes, granulés, nichoirs, sirop d'érable et jouets.
 
@@ -59,7 +61,7 @@ Les chemins sont relatifs : le nom du dépôt n'a pas d'importance, et le dossie
 | `npm run captures` | Refait les captures à partir de parties simulées |
 | `npm run icons` | Refait les icônes |
 
-Au clavier : espace pour couper, S pour scier, V pour vendre, 1 à 4 pour les onglets, flèches pour se déplacer, M pour le son.
+Au clavier : espace pour couper, S pour la scie, V pour le camion, 1 à 4 pour les onglets, flèches pour se déplacer, M pour le son.
 
 ## Organisation
 | Dossier | Contenu |
@@ -78,11 +80,11 @@ Joueur simulé, profil normal, 8 parties :
 
 | Étape | Cible | Mesure |
 | --- | --- | --- |
-| Premier achat | moins de 30 s | 4 à 8 s |
-| Premier ouvrier | moins de 3 min | 32 à 40 s |
-| Premier prestige | 45 à 60 min | 47 à 55 min |
+| Premier achat (un apprenti) | moins de 30 s | 4 s |
+| Chaîne automatique (les deux opérateurs) | moins de 5 min | 60 à 73 s |
+| Premier prestige | 45 à 60 min | 48 à 57 min |
 
-Un joueur très actif l'atteint vers 34 min, un joueur tranquille vers 1 h 22.
+Un joueur très actif l'atteint vers 47 min, un joueur tranquille vers 1 h.
 
 ## Pas fait ou pas testé
 - **Aucun vrai téléphone.** Tout a été vérifié dans des navigateurs de bureau qui simulent un téléphone. L'installation réelle, les vibrations, les encoches et le bouton Retour d'Android restent à essayer.

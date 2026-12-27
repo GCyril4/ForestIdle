@@ -8,10 +8,15 @@ Choix faits sans question posée, avec leur raison.
 
 ## Gameplay
 - **Trois étapes visibles : bois, planches, pièces.** L'étape la plus lente limite le revenu. Le panneau Équipe la montre et dit quoi acheter.
-- **Scier et vendre à la main d'abord**, puis la scierie et le camion le font seuls. L'automatisation se ressent.
+- **Aucun bouton Scier ou Vendre.** Tout se passe sur les postes : on touche la scie pour la faire tourner, puis le camion pour le faire partir. Un anneau montre l'avancement.
+- **Un opérateur par poste, embauché une seule fois** : 200 pièces pour la scie, 500 pour le quai. Son bouton apparaît sur le poste une fois qu'on l'a fait tourner soi-même, et celui du quai après celui de la scie : une seule idée à la fois. Ensuite, le joueur ne s'occupe plus que des améliorations.
+- **La scie à bras et le premier camion sont là dès le début.** Un poste vide ne s'expliquerait pas. La scierie part donc du niveau 1, et chaque achat l'améliore.
+- **Une ancienne partie garde son automatisation** : qui avait une scierie ou un camion reçoit l'opérateur correspondant.
+- **Le premier objectif paie le premier apprenti.** On l'embauche avant même de scier, et la suite se fait à deux.
+- **La carte « Chaque seconde » écrit les calculs en entier** : « 9,78 M bois × 1,75 = 17,1 M planches », puis « 17,1 M planches × 19,8 = 339 M pièces ». L'ancienne carte alignait trois nombres sans unité, et la capacité des camions passait pour leur débit. Toucher ses pièces ouvre cette carte.
 - **Maintenir le doigt coupe en continu** (3 coups/s), un peu moins vite que des touches répétées. Cela évite la fatigue sans supprimer l'intérêt de taper.
 - **Toucher une pousse l'arrose** et accélère sa repousse. La pépinière améliore la repousse de toute la forêt.
-- **7 haches, 6 producteurs, 37 améliorations, 5 essences, 5 zones** (la clairière et 4 à débloquer), 6 ateliers, 29 objectifs, 45 succès, 7 atouts permanents.
+- **7 haches, 6 producteurs, 37 améliorations, 5 essences, 5 zones** (la clairière et 4 à débloquer), 6 ateliers, 31 objectifs, 46 succès, 7 atouts permanents.
 - **Deux stocks limités, bois et planches.** Un stock plein bloque l'étape d'avant : plus de place pour les planches, donc la scierie s'arrête, puis le bois s'accumule à son tour. Rien n'est détruit.
 - **La scierie se monte en niveaux, et ses niveaux agrandissent les deux stocks.** Un seul achat pour la vitesse et la place : les agrandissements de stock vendus à part ont disparu. Une ancienne partie est remboursée en pièces, au prix payé.
 - **Cinq allures de scierie**, aux niveaux 1, 10, 25, 50 et 100. Ce sont des paliers qui doublent déjà la vitesse : le changement se voit au moment où il compte. La boutique montre les suivantes en silhouette.
@@ -30,14 +35,19 @@ Choix faits sans question posée, avec leur raison.
 - Le simulateur arrose désormais des pousses. Sans cela, il restait bloqué au 5e objectif et faisait paraître le jeu plus lent qu'il ne l'est. Le seuil du prestige a été relevé en conséquence.
 - Les ateliers augmentent les revenus : le premier prestige demande 200 milliards de pièces, au lieu de 22, pour rester entre 45 et 60 min. Les graines déjà gagnées sont conservées.
 
+- Avec les opérateurs, la chaîne démarre plus tôt. Le tracteur (250 K), la chênaie (10 M) et l'érablière (5 B) coûtent plus cher pour garder le premier prestige entre 45 et 60 min.
+
 ## Scène
+- **Un vrai plan de village, aligné sur la vue** : une cour de travail dallée où le bois va tout droit du parc à la scie, puis au dépôt et au quai ; une rue pour les camions, bordée de maisons ; un sentier pour les ouvriers et les tracteurs entre la forêt et le parc. Avant, les bâtiments étaient posés en vrac.
+- **Tout ce qui bouge suit un chemin visible.** Les ouvriers rapportent leur bûche par le sentier, les camions sortent par le pont couvert et reviennent à vide.
+- **Les ateliers bordent la cour, chacun sur sa dalle**, reliés par un petit tapis à ce qu'ils transforment. Un terrain libre montre où ira le prochain, avec son prix.
+- **On améliore depuis la scène.** La fiche d'un poste, d'un stock ou d'un atelier porte le bouton d'achat. Une flèche verte signale une amélioration abordable.
 - **La chaîne de sciage montre la vraie partie** : la hauteur des tas suit les stocks, et le tapis suit le débit réel. Il ralentit, s'arrête quand le dépôt est plein et se vide quand le bois manque. Une bûche à l'écran représente beaucoup de bois : la montrer à l'unité serait illisible.
-- **Avant la première scierie, un chevalet** occupe la place de la machine. L'achat le remplace.
 - **Une scène reposante** : rondins, lames, camions et ateliers ont une vitesse fixe et lente, qui n'augmente presque pas en fin de partie. L'accélération se voit dans le nombre de lames, de lignes et de bâtiments, pas dans l'agitation. Tous les réglages sont en tête de `src/render/line.ts` et `src/render/workshops.ts`.
-- **Les stocks s'affichent dans une bulle posée sur chaque tas.** Les boutons ne disent plus que ce qu'ils vont faire. Au-delà de 1 000, la bulle montre la quantité et une jauge ; le maximum est dans la fiche.
-- **Toucher un stock, la scierie ou un atelier ouvre sa fiche**, avec un raccourci vers la boutique. Elle se referme seule.
+- **Les stocks s'affichent dans une bulle posée sur chaque tas.** Au-delà de 1 000, la bulle montre la quantité et une jauge ; le maximum est dans la fiche.
+- **Toucher un stock, la scierie ou un atelier ouvre sa fiche.** Elle se referme seule. Un poste sans opérateur se met au travail au lieu d'ouvrir sa fiche.
 - **La caméra montre une nouvelle allure ou un nouvel atelier** pendant quelques secondes, puis revient. Un glissement du doigt l'interrompt.
-- **Le décor a été réorganisé** pour loger la deuxième scierie et les ateliers : quelques objets ont changé de place.
+- **En paysage sur téléphone, les messages du tutoriel vont au bas du panneau** : la scène est trop basse pour les porter.
 
 ## Technique
 - **Aucune police externe.** Les assets étaient limités au CC0, et les polices système sont nettes, rapides et accentuées.
