@@ -15,14 +15,20 @@ La chaîne bois > planches > pièces a trois débits. Le plus lent limite le rev
 c'est la décision principale du joueur, et l'interface désigne le maillon à renforcer.
 
 Entre deux étapes, un stock limité : le parc à bois et le dépôt de planches. Plein, il bloque
-l'étape d'avant. On l'agrandit pour avoir plus de place et accélérer la machine qu'il alimente.
+l'étape d'avant. Chaque niveau de la scierie l'agrandit.
+
+À côté de la chaîne, des ateliers facultatifs valorisent ce qui était perdu (écorce, sciure) ou
+transforment une part des planches (palettes, nichoirs, jouets). Ils ajoutent des pièces sans rien
+retirer à la chaîne.
 
 ## Contenu
 | Élément | Détail |
 |---|---|
 | Haches | 7 niveaux |
 | Équipe | apprenti, bûcheron, tracteur, abatteuse (bois) ; scierie (planches) ; camion (vente) |
-| Stocks | parc à bois et dépôt de planches, niveaux illimités |
+| Scierie | scie à bras (1), scie battante (10), tapis (25), grande scierie (50), deuxième scierie (100) |
+| Stocks | parc à bois et dépôt de planches, agrandis par les niveaux de la scierie |
+| Ateliers | broyeur d'écorce, palettes, granulés, nichoirs, cabane à sucre, jouets : 10 niveaux chacun |
 | Paliers | production x2 à 10, 25, 50, 75, 100... unités |
 | Améliorations | plus de 30, chacune ajoute un objet visible dans le décor |
 | Zones | clairière de départ + 4 à débloquer, chacune avec son essence |
@@ -36,8 +42,9 @@ l'étape d'avant. On l'agrandit pour avoir plus de place et accélérer la machi
 Premier achat < 30 s, premier ouvrier < 3 min, premier prestige entre 45 et 60 min.
 
 ## Écran
-- **Mobile 360x800** : pièces en haut, scène au centre, jauges de stock sur les gros boutons
+- **Mobile 360x800** : pièces en haut, scène au centre avec une bulle sur chaque stock, gros boutons
   Scier et Vendre, puis onglets en bas. Les panneaux montent du bas et laissent la scène visible.
+- **Fiche d'un bâtiment** : on la fait apparaître en touchant un stock, la scierie ou un atelier.
 - **Desktop** : scène large à gauche, panneau permanent à droite.
 
 ## Monde
@@ -45,8 +52,9 @@ Un bloc de terrain carré posé comme un diorama, vu en isométrique. Le camp es
 les 4 zones autour, la forêt sauvage remplit le reste. Une zone verrouillée est couverte de
 forêt dense qui s'écarte au déblocage.
 
-Devant la scierie, une chaîne animée relie les deux stocks : tas de bois, tapis, machine à lame,
-tapis, tas de planches. Elle avance, ralentit ou se bloque comme la partie.
+Devant la scierie, une chaîne animée relie les deux stocks : tas de bois, scie, tas de planches.
+Elle avance, ralentit ou se bloque comme la partie, et change d'allure avec la scierie. Tous les
+mouvements restent lents : le jeu doit reposer.
 
 ## Architecture
 ```

@@ -1,12 +1,14 @@
 # Clairbois
 
-Un jeu idle forestier en low poly. Coupez du bois, sciez-le, vendez les planches et regardez votre clairière devenir un village. Il se joue dans le navigateur, sur téléphone et ordinateur, s'installe comme une application et fonctionne hors ligne.
+Un jeu idle forestier en low poly. Coupez du bois, sciez-le, vendez les planches, ouvrez des ateliers et regardez votre clairière devenir un village. Il se joue dans le navigateur, sur téléphone et ordinateur, s'installe comme une application et fonctionne hors ligne.
 
 ![Le village sur ordinateur](docs/captures/bureau-1-village.webp)
 
 | Début | Village | Équipe | Outils | Érablière | Nuit |
 | --- | --- | --- | --- | --- | --- |
 | ![](docs/captures/mobile-1-debut.webp) | ![](docs/captures/mobile-2-village.webp) | ![](docs/captures/mobile-3-equipe.webp) | ![](docs/captures/mobile-4-outils.webp) | ![](docs/captures/mobile-5-erabliere.webp) | ![](docs/captures/mobile-6-nuit.webp) |
+
+La scierie change d'allure avec son niveau : scie à bras, scie battante (10), scierie à tapis (25), grande scierie (50), puis une deuxième scierie (100). Chaque niveau scie plus vite et agrandit les stocks. Six ateliers facultatifs valorisent les restes et les planches : paillis, palettes, granulés, nichoirs, sirop d'érable et jouets.
 
 ## Lancer en local
 Il faut Node.js 22 ou plus récent.
@@ -78,9 +80,9 @@ Joueur simulé, profil normal, 8 parties :
 | --- | --- | --- |
 | Premier achat | moins de 30 s | 4 à 8 s |
 | Premier ouvrier | moins de 3 min | 32 à 40 s |
-| Premier prestige | 45 à 60 min | 47 à 56 min |
+| Premier prestige | 45 à 60 min | 47 à 55 min |
 
-Un joueur très actif l'atteint vers 38 min, un joueur tranquille vers 1 h 08.
+Un joueur très actif l'atteint vers 34 min, un joueur tranquille vers 1 h 22.
 
 ## Pas fait ou pas testé
 - **Aucun vrai téléphone.** Tout a été vérifié dans des navigateurs de bureau qui simulent un téléphone. L'installation réelle, les vibrations, les encoches et le bouton Retour d'Android restent à essayer.

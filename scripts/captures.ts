@@ -24,7 +24,7 @@ const zone = (id: string) => (page: Page) => page.evaluate((v) => window.clairbo
 const SHOTS: Shot[] = [
   { file: 'docs/captures/mobile-1-debut.webp', size: PHONE, minutes: 0 },
   { file: 'docs/captures/mobile-2-village.webp', size: PHONE, minutes: 45, act: zone('clairiere') },
-  { file: 'docs/captures/mobile-3-equipe.webp', size: PHONE, minutes: 20, act: open('equipe') },
+  { file: 'docs/captures/mobile-3-equipe.webp', size: PHONE, minutes: 20, act: async (p) => { await open('equipe')(p); await p.locator('.row[data-id="scierie"]').evaluate((e) => e.scrollIntoView({ block: 'start' })); } },
   { file: 'docs/captures/mobile-4-outils.webp', size: PHONE, minutes: 45, act: open('outils') },
   { file: 'docs/captures/mobile-5-erabliere.webp', size: PHONE, minutes: 75, act: zone('erabliere') },
   { file: 'docs/captures/mobile-6-nuit.webp', size: PHONE, minutes: 75, act: async (p) => { await day(0.8)(p); await zone('clairiere')(p); } },
