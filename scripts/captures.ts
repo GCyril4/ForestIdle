@@ -15,30 +15,31 @@ import { serve } from './serve';
 declare const window: { clairbois: Hook };
 
 const PHONE = { width: 360, height: 800, scale: 2 }, DESKTOP = { width: 1440, height: 900, scale: 1 };
-interface Shot { file: string; size: typeof PHONE; minutes: number; act?: (page: Page) => Promise<void> }
+/** `minutes` : âge de la partie. `snow` : avec prestiges et voyage, arrivée sur les terres enneigées vers 2 h 30. */
+interface Shot { file: string; size: typeof PHONE; minutes: number; snow?: boolean; act?: (page: Page) => Promise<void> }
 
 const open = (tab: string) => async (page: Page) => { const b = page.locator(`[data-tab="${tab}"]`); if (!(await b.getAttribute('class'))!.includes('on')) await b.click(); };
-const day = (t: number) => (page: Page) => page.evaluate((v) => { window.clairbois.world.stage.frozenDay = v; }, t);
+const map = async (page: Page) => { await page.locator('#map').click(); };
 const zone = (id: string) => (page: Page) => page.evaluate((v) => window.clairbois.app.goTo(v as never), id);
 
 const SHOTS: Shot[] = [
   { file: 'docs/captures/mobile-1-debut.webp', size: PHONE, minutes: 0 },
   { file: 'docs/captures/mobile-2-village.webp', size: PHONE, minutes: 45, act: zone('clairiere') },
   { file: 'docs/captures/mobile-3-equipe.webp', size: PHONE, minutes: 20, act: async (p) => { await open('equipe')(p); await p.locator('[data-group="planches"]').evaluate((e) => e.scrollIntoView({ block: 'start' })); } },
-  { file: 'docs/captures/mobile-4-outils.webp', size: PHONE, minutes: 45, act: open('outils') },
-  { file: 'docs/captures/mobile-5-erabliere.webp', size: PHONE, minutes: 75, act: zone('erabliere') },
-  { file: 'docs/captures/mobile-6-nuit.webp', size: PHONE, minutes: 75, act: async (p) => { await day(0.8)(p); await zone('clairiere')(p); } },
+  { file: 'docs/captures/mobile-4-commandes.webp', size: PHONE, minutes: 45, act: open('commandes') },
+  { file: 'docs/captures/mobile-5-carte.webp', size: PHONE, minutes: 200, snow: true, act: map },
+  { file: 'docs/captures/mobile-6-neige.webp', size: PHONE, minutes: 200, snow: true, act: zone('clairiere') },
   { file: 'docs/captures/bureau-1-village.webp', size: DESKTOP, minutes: 75, act: zone('clairiere') },
-  { file: 'docs/captures/bureau-2-soir.webp', size: DESKTOP, minutes: 45, act: async (p) => { await day(0.61)(p); await zone('clairiere')(p); await open('foret')(p); } },
+  { file: 'docs/captures/bureau-2-neige.webp', size: DESKTOP, minutes: 200, snow: true, act: zone('clairiere') },
   { file: 'public/captures/etroit.webp', size: PHONE, minutes: 45, act: zone('clairiere') },
   { file: 'public/captures/large.webp', size: DESKTOP, minutes: 45, act: zone('clairiere') },
 ];
 
-const saves = new Map<number, string>();
-for (const m of new Set(SHOTS.map((s) => s.minutes))) {
-  if (!m) continue;
-  const { state } = play(PROFILES[1]!, m * 60).game;
-  saves.set(m, exportSave({ ...state, tutorial: 99, bonus: null, boosts: { frenzy: 0, boost: 0 }, savedAt: Date.now() }));
+const saves = new Map<string, string>(), keyOf = (s: Shot) => `${s.minutes}${s.snow ? ' neige' : ''}`;
+for (const s of SHOTS) {
+  if (!s.minutes || saves.has(keyOf(s))) continue;
+  const { state } = play(PROFILES[1]!, s.minutes * 60, s.snow ? { prestige: true, travel: true } : {}).game;
+  saves.set(keyOf(s), exportSave({ ...state, settled: true, tutorial: 99, bonus: null, boosts: { frenzy: 0, boost: 0 }, savedAt: Date.now() }));
 }
 
 const server = await serve({ root: resolve('dist'), base: '/ForestIdle/', port: 0 });
@@ -52,7 +53,8 @@ async function capture(s: Shot): Promise<void> {
   const page = await context.newPage();
   await page.goto(url);
   await page.waitForFunction(() => window.clairbois);
-  const code = saves.get(s.minutes);
+  await page.locator('#map-go').click();
+  const code = saves.get(keyOf(s));
   if (code) {
     await page.locator('#settings').click();
     await page.getByRole('button', { name: 'Importer' }).click();

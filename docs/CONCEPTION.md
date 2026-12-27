@@ -23,6 +23,20 @@ l'étape d'avant. Chaque niveau de la scierie l'agrandit.
 transforment une part des planches (palettes, nichoirs, jouets). Ils ajoutent des pièces sans rien
 retirer à la chaîne.
 
+## Continents
+| Continent | Accès | Règle propre |
+|---|---|---|
+| Terres tempérées | gratuit | bois > planches > pièces |
+| Terres enneigées | 2 T de pièces d'or | le bois gelé passe par un séchoir avant la vente |
+| Terres tropicales | à venir | des bois rares, sur des radeaux |
+| Terres de bambou | à venir | repousse très rapide |
+
+Chacun a sa caisse, ses zones, ses essences, ses objectifs et son décor. Les graines d'or, les atouts et
+les succès sont communs. Un continent quitté produit au ralenti.
+
+Dans le code, l'état porte directement le continent où l'on joue ; les autres attendent dans `lands`.
+Voyager les échange, puis reconstruit la scène avec le décor de `src/render/biome.ts`.
+
 ## Contenu
 | Élément | Détail |
 |---|---|
@@ -39,16 +53,22 @@ retirer à la chaîne.
 | Pépinière | niveaux illimités : repousse plus rapide et forêt plus productive |
 | Bonus à toucher | écureuil doré (pièces), champignon doré (frénésie), montgolfière (production) |
 | Prestige | graines d'or (+x % chacune) et « héritage » (atouts permanents) |
+| Commandes | trois clients à la fois, une prime en pièces, en équipe ×2 ou en graines |
+| Contremaîtres | un par étape : production ×2 pendant 1 min, puis 4 min de repos |
+| Conseil | l'achat le plus rentable du moment, attente comprise |
 | Objectifs | une suite guidée avec récompenses, puis des succès permanents |
 
 ## Rythme visé (vérifié par `npm run sim`)
-Premier achat < 30 s, premier ouvrier < 3 min, chaîne automatique < 5 min, premier prestige entre 45 et 60 min.
+Premier achat < 30 s, premier ouvrier < 3 min, chaîne automatique < 5 min, premier prestige entre 45 et 60 min,
+deuxième continent entre 1 h 15 et 3 h.
 
 ## Écran
 - **Mobile 360x800** : pièces en haut, scène au centre, onglets en bas. Les panneaux montent du bas et
   laissent la scène visible.
 - **Postes** : un bouton rond sur la scie et sur le camion, avec un anneau d'avancement. Une fois
   l'opérateur en place, une plaque discrète le remplace (niveau, flèche si une amélioration est abordable).
+- **Coups de pouce** : trois boutons ronds au bord gauche, pour la carte, le conseil et les contremaîtres.
+- **Carte du monde** : plein écran, une île par continent, et la fiche de celle qu'on touche.
 - **Stocks** : une bulle avec sa jauge sur chaque tas.
 - **Fiche d'un bâtiment** : débit, unités et bouton d'achat, en touchant un poste, un stock ou un atelier.
 - **Desktop** : scène large à gauche, panneau permanent à droite.
