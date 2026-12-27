@@ -6,10 +6,17 @@ import type { App } from '../../src/ui/app';
 export interface Hook { game: Game; app: App; world: App['world']; pwa: Pwa; save: () => void }
 declare global { interface Window { clairbois: Hook } }
 
-/** Ouvre le jeu et attend qu'il tourne. */
+/** Ouvre le jeu, attend qu'il tourne et s'installe sur le premier continent. */
 export async function open(page: Page, url = '#test'): Promise<void> {
   await page.goto(url);
   await started(page);
+  await settle(page);
+}
+/** Première partie : la carte du monde s'ouvre avant tout. */
+export async function settle(page: Page): Promise<void> {
+  if (await page.evaluate(() => window.clairbois.game.state.settled)) return;
+  await page.locator('#map-go').click();
+  await expect(page.locator('.map')).toBeHidden();
 }
 export async function started(page: Page): Promise<void> {
   await page.waitForFunction(() => window.clairbois && document.documentElement.classList.contains('ready'));
@@ -63,6 +70,22 @@ export async function rich(page: Page): Promise<void> {
     Object.assign(s.operators, { scierie: true, camion: true });
     Object.assign(s.stats, { planksAllTime: 5000, soldAllTime: 4700 });
     Object.assign(s, { axe: 2, nursery: 3, zones: ['clairiere', 'sapiniere'], wood: 500, planks: 300, coins: 50_000, upgrades: ['pierre', 'gants', 'bottes', 'lame'], goal: 9, tutorial: 99 });
+    game.invalidate();
+    world.resync(false);
+  });
+}
+
+/** Place une partie sur les terres enneigées, chaîne en route, avec une caisse sur chaque continent. */
+export async function snowy(page: Page): Promise<void> {
+  await rich(page);
+  await page.evaluate(() => {
+    const { game, world } = window.clairbois, s = game.state;
+    s.coins = 2.5e12;
+    s.seeds = s.seedsTotal = 48;
+    game.openContinent('enneige');
+    Object.assign(s.producers, { apprenti: 12, bucheron: 7, scierie: 8, etuve: 10, camion: 3 });
+    Object.assign(s.operators, { scierie: true, etuve: true, camion: true });
+    Object.assign(s, { axe: 2, nursery: 3, zones: ['clairiere', 'sapiniere'], wood: 3000, wet: 2000, planks: 1000, coins: 5e7, upgrades: ['poele'], goal: 8 });
     game.invalidate();
     world.resync(false);
   });

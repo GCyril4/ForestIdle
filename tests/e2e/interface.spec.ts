@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, open, rich, test } from './jeu';
+import { expect, open, rich, snowy, started, test } from './jeu';
 
 /** Commandes visibles trop petites pour le pouce, ou qui débordent de l'écran. */
 const faults = (page: Page) => page.evaluate(() => {
@@ -14,18 +14,48 @@ const faults = (page: Page) => page.evaluate(() => {
     if (w < 48 || h < 48) out.push(`${name} : ${w} x ${h}`);
     if (r.left < -1 || r.right > innerWidth + 1) out.push(`${name} déborde`);
   }
-  for (const el of scope.querySelectorAll<HTMLElement>('.name strong, .line, .sub, .cost, .hire, .tag, .callout span, .group-top strong, .group-top b, .toast, .goal, .coins')) {
+  for (const el of scope.querySelectorAll<HTMLElement>('.name strong, .line, .sub, .cost, .hire, .tag, .callout span, .group-top strong, .group-top b, .toast, .goal, .coins, .isle-label b, .isle-tag, .isle-box, .prize, .order-head strong')) {
     if (el.checkVisibility({ visibilityProperty: true }) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') out.push(`texte coupé : ${el.textContent}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) out.push('la page défile de côté');
   return out;
 });
 
+test('zones tactiles de 48 px et aucun débordement, sur les terres enneigées et la carte', async ({ page }) => {
+  await page.goto('#test');
+  await started(page);
+  await page.waitForTimeout(400);
+  expect(await faults(page), 'première carte').toEqual([]);
+  await page.locator('#map-go').click();
+  await snowy(page);
+  await page.evaluate(() => { const { game } = window.clairbois; for (const x of ['bois', 'planches', 'sechage', 'vente'] as const) { game.state.coins = 9e14; game.hireForeman(x); } game.tick(30); });
+  await expect(page.locator('#rush')).toBeVisible();
+  for (const id of ['humides', 'etuve', 'planches'] as const) {
+    await page.evaluate((b) => window.clairbois.app.signs.show(b), id);
+    await page.waitForTimeout(400);
+    expect(await faults(page), `fiche ${id}`).toEqual([]);
+  }
+  for (const tab of ['equipe', 'commandes']) {
+    await page.evaluate((t) => window.clairbois.app.openTab(t as 'equipe'), tab);
+    await page.waitForTimeout(450);
+    expect(await faults(page), tab).toEqual([]);
+  }
+  await page.evaluate(() => { const { game } = window.clairbois; game.acceptOrder(2); });
+  await page.waitForTimeout(400);
+  expect(await faults(page), 'commande en cours').toEqual([]);
+  await page.evaluate(() => window.clairbois.app.map.open());
+  for (const id of ['tempere', 'enneige', 'tropical']) {
+    await page.locator(`[data-isle="${id}"]`).click();
+    await page.waitForTimeout(350);
+    expect(await faults(page), `carte, ${id}`).toEqual([]);
+  }
+});
+
 test('zones tactiles de 48 px et aucun débordement, dans tous les panneaux', async ({ page }) => {
   await open(page);
   expect(await faults(page), 'début de partie').toEqual([]);
   // Les postes à la main, avec leur opérateur à affecter.
-  await page.evaluate(() => { const { game } = window.clairbois, s = game.state; s.tutorial = 99; s.wood = s.planks = 60; s.coins = 250; s.stats.planksAllTime = s.stats.soldAllTime = 90; });
+  await page.evaluate(() => { const { game } = window.clairbois, s = game.state; s.tutorial = 99; s.wood = s.planks = 60; s.coins = 250; s.made.sawn = s.made.sold = 90; });
   await expect(page.locator('#hire-scierie')).toBeVisible();
   await page.waitForTimeout(300);
   expect(await faults(page), 'postes').toEqual([]);
@@ -36,7 +66,7 @@ test('zones tactiles de 48 px et aucun débordement, dans tous les panneaux', as
     await page.waitForTimeout(400);
     expect(await faults(page), `fiche ${id}`).toEqual([]);
   }
-  for (const tab of ['equipe', 'outils', 'foret', 'succes']) {
+  for (const tab of ['equipe', 'outils', 'foret', 'commandes', 'succes']) {
     const button = page.locator(`[data-tab="${tab}"]`);
     if (!(await button.getAttribute('class'))!.includes('on')) await button.click();
     await page.waitForTimeout(450);

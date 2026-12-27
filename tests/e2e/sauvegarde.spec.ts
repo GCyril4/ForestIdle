@@ -1,4 +1,4 @@
-import { expect, open, rich, started, test } from './jeu';
+import { expect, open, rich, settle, started, test } from './jeu';
 
 const KEY = 'clairbois.save';
 
@@ -40,6 +40,8 @@ test('exporter, tout effacer, puis réimporter', async ({ page }) => {
   await page.getByRole('button', { name: 'Tout effacer' }).click();
   await page.getByRole('button', { name: 'Tout effacer' }).click();
   await expect.poll(() => page.evaluate(() => window.clairbois.game.state.producers.apprenti)).toBe(0);
+  // Une partie neuve recommence par le choix du premier continent.
+  await settle(page);
 
   await page.locator('#settings').click();
   await page.getByRole('button', { name: 'Importer' }).click();
@@ -63,9 +65,11 @@ test('une partie de la version précédente continue, stocks remboursés', async
   await page.addInitScript(([k, v]) => { if (!sessionStorage.getItem('fait')) { sessionStorage.setItem('fait', '1'); localStorage.setItem(k!, v!); } }, [KEY, old]);
   await page.reload();
   await started(page);
-  const s = await page.evaluate(() => { const { state } = window.clairbois.game; return { coins: state.coins, scierie: state.producers.scierie, workshops: Object.values(state.workshops), operators: { ...state.operators } }; });
+  const s = await page.evaluate(() => { const { state } = window.clairbois.game; return { coins: state.coins, scierie: state.producers.scierie, workshops: Object.values(state.workshops), operators: { ...state.operators }, continent: state.continent, settled: state.settled }; });
   // Une scierie et des camions déjà automatiques le restent.
-  expect(s.operators).toEqual({ scierie: true, camion: true });
+  expect(s.operators).toMatchObject({ scierie: true, camion: true });
+  // Une partie d'avant la carte devient le continent tempéré, sans rien demander.
+  expect([s.continent, s.settled]).toEqual(['tempere', true]);
   expect(s.coins).toBeGreaterThanOrEqual(50_000 + 90 + 225 + 110);
   expect(s.scierie).toBe(6);
   expect(s.workshops).toEqual([0, 0, 0, 0, 0, 0]);
