@@ -49,7 +49,8 @@ export class Workers {
       const mine = this.list.filter((w) => w.kind === kind);
       for (const w of mine.slice(want)) { if (w.tree) this.used.delete(w.tree); this.list.splice(this.list.indexOf(w), 1); }
       for (let i = mine.length; i < want; i++) {
-        const spawn = kind ? CAMP.lodge : CAMP.logPile;
+        // Ils arrivent devant la chaîne de sciage : personne ne traverse les tapis.
+        const spawn = kind ? { x: CAMP.plankPile.x + 1.2, z: CAMP.plankPile.z - 0.9 } : CAMP.logPile;
         this.list.push({ kind, slot: i, zone: 'clairiere', tree: null, x: spawn.x + 1 + Math.random(), z: spawn.z + 1.5 + Math.random(), angle: 0, mode: 'wait', t: 0.4 + i * 0.1, hits: 0, step: Math.random() * 6, size: 0, speed: 0.9 + Math.random() * 0.25 });
       }
       // Les apprentis restent surtout au camp, les bûcherons se répartissent dans les zones.

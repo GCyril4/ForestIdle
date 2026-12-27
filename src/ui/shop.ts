@@ -1,8 +1,8 @@
 import {
-  ACHIEVEMENTS, ACHIEVEMENT_BONUS, AXES, MILESTONES, NURSERY, PERKS, PRESTIGE, PRODUCERS, UPGRADES, ZONES, type PerkId, type ProducerId, type ZoneId,
+  ACHIEVEMENTS, ACHIEVEMENT_BONUS, AXES, MILESTONES, NURSERY, PERKS, PRESTIGE, PRODUCERS, STORAGE, STORAGES, UPGRADES, ZONES, type PerkId, type ProducerId, type StorageId, type ZoneId,
 } from '../config/balance';
 import {
-  bottleneck, coinsForSeeds, isMet, maxAffordable, nextMilestone, nextZone, nurseryCost, perkCost, producerCost, seedMultiplier, speciesOf, statValue, zoneCost,
+  bottleneck, bulkAffordable, coinsForSeeds, isMet, maxAffordable, nextMilestone, nextZone, nurseryCost, perkCost, producerCost, seedMultiplier, speciesOf, statValue, storageCost, zoneCost,
 } from '../core/economy';
 import { formatDuration, formatNumber, formatPercent, formatRate, formatTidy } from '../core/format';
 import type { Game } from '../core/game';
@@ -29,6 +29,7 @@ export class Shop {
   readonly panels: Record<TabId, HTMLElement>;
   private amount: Amount = 1;
   private producers = new Map<ProducerId, Row>();
+  private storages = new Map<StorageId, Row>();
   private axe: Row;
   private upgrades = new Map<string, Row>();
   private owned = h('div', { class: 'owned' });
@@ -92,7 +93,15 @@ export class Shop {
       this.producers.set(p.id, row);
       list.append(row.root);
     }
-    return h('div', {}, seg, this.chain.root, list);
+    const stocks = h('div', { class: 'list' });
+    for (const d of STORAGES) {
+      const row = this.row(`storage:${d.id}`, () => this.attempt(row, () => this.game.buyStorage(d.id, this.storageQuantity(d.id))));
+      setText(row.title, d.name);
+      row.root.dataset.id = `stock-${d.id}`;
+      this.storages.set(d.id, row);
+      stocks.append(row.root);
+    }
+    return h('div', {}, seg, this.chain.root, list, h('h3', {}, 'Stocks'), h('p', { class: 'hint' }, 'Un stock plein bloque l\'étape d\'avant. La hache, les scieries et les camions ajoutent aussi de la place.'), stocks);
   }
 
   private buildTools(): HTMLElement {
@@ -165,6 +174,10 @@ export class Shop {
     if (this.amount !== 'max') return this.amount;
     return Math.max(1, maxAffordable(id, this.game.state.producers[id], this.game.state.coins));
   }
+  private storageQuantity(id: StorageId): number {
+    if (this.amount !== 'max') return this.amount;
+    return Math.max(1, bulkAffordable(STORAGES.find((d) => d.id === id)!, this.game.state.storage[id], this.game.state.coins));
+  }
   private price(row: Row, cost: number | null, coins: number, note = '', currency: 'coin' | 'seed' = 'coin'): void {
     const ok = cost !== null && coins >= cost;
     setClass(row.button, 'ready', ok);
@@ -184,10 +197,17 @@ export class Shop {
     if (k !== null) setVar(row.bar, '--k', String(Math.round(Math.min(1, Math.max(0, k)) * 200) / 200));
   }
 
+  /** Amène la ligne d'un stock sous les yeux et la fait briller. */
+  reveal(id: StorageId): void {
+    const { root } = this.storages.get(id)!;
+    root.scrollIntoView({ block: 'center' });
+    replay(root, 'bought');
+  }
+
   /** Y a-t-il quelque chose à acheter ou à prendre dans cet onglet ? */
   hasNews(tab: TabId): boolean {
     const g = this.game, s = g.state;
-    if (tab === 'equipe') return PRODUCERS.some((p) => this.revealed(p.id) && s.coins >= producerCost(p.id, s.producers[p.id], 1));
+    if (tab === 'equipe') return PRODUCERS.some((p) => this.revealed(p.id) && s.coins >= producerCost(p.id, s.producers[p.id], 1)) || STORAGES.some((d) => g.isFull(d.id) && s.coins >= storageCost(d.id, s.storage[d.id]));
     if (tab === 'outils') {
       const axe = AXES[s.axe + 1];
       return (!!axe && s.coins >= axe.cost) || UPGRADES.some((u) => !s.upgrades.includes(u.id) && s.coins >= u.cost && isMet(s, u.requires));
@@ -245,6 +265,16 @@ export class Shop {
       this.progress(row, n > 0 && next ? (n - prev) / (next - prev) : null);
       const q = this.quantity(p.id);
       this.price(row, producerCost(p.id, n, q), s.coins, `Acheter ${q > 1 ? q : ''}`.trim());
+    }
+    for (const d of STORAGES) {
+      const row = this.storages.get(d.id)!, level = s.storage[d.id], q = this.storageQuantity(d.id);
+      const feeds = PRODUCERS.find((p) => p.id === d.feeds)!.plural.toLowerCase();
+      setText(row.badge, level ? `Niv. ${level}` : '');
+      setText(row.line, `Place\u00a0+${formatPercent(STORAGE.capacityPerLevel * q)}, ${feeds}\u00a0+${formatPercent(STORAGE.speedPerLevel * q)}`);
+      setText(row.sub, d.id === 'bois' ? `Place pour ${formatNumber(r.woodCap)} bois` : `Place pour ${formatNumber(r.plankCap)} planches`);
+      this.progress(row, this.game.fill(d.id));
+      setClass(row.root, 'full', this.game.isFull(d.id));
+      this.price(row, storageCost(d.id, level, q), s.coins, `Agrandir ${q > 1 ? q : ''}`.trim());
     }
   }
 

@@ -19,7 +19,7 @@ export default defineConfig({
   projects: [
     { name: 'mobile', testIgnore: /navigateurs/, use: { ...chromium, ...phone, viewport: { width: 360, height: 800 } } },
     { name: 'desktop', testIgnore: /navigateurs/, use: { ...chromium, viewport: { width: 1440, height: 900 } } },
-    { name: 'paysage', testMatch: /interface/, use: { ...chromium, ...phone, viewport: { width: 800, height: 360 } } },
+    { name: 'paysage', testMatch: /interface|stocks/, use: { ...chromium, ...phone, viewport: { width: 800, height: 360 } } },
     { name: 'webkit-iphone', testMatch: /navigateurs/, use: { ...devices['iPhone 14'] } },
     { name: 'firefox', testMatch: /navigateurs/, use: { browserName: 'firefox', viewport: { width: 1280, height: 800 } } },
   ],

@@ -64,10 +64,8 @@ export function sawmill(stage: number): BufferGeometry {
   for (let i = 0; i < 7; i++) m.box(0.08, stage > 0 ? 1.7 : 0.8, d / 7 - 0.02, i % 2 ? C.wood : C.woodLight, { x: -w / 2, y: 0.14, z: -d / 2 + (i + 0.5) * (d / 7) });
   m.roof(w + 0.8, 0.95, d + 0.9, C.roofRed, { y: 1.85, vary: 0.05 });
   m.gable(w + 0.05, 0.85, d, C.woodLight, { y: 1.85 });
-  // Table de sciage et grume en cours.
-  m.box(2.3, 0.1, 0.62, C.metal, { x: 0.2, y: 0.62, z: 0.35 });
-  for (const x of [-0.75, 1.15]) m.box(0.1, 0.55, 0.5, C.metalDark, { x, y: 0.1, z: 0.35 });
-  m.log(0.17, 1.15, C.bark, C.woodCut, { x: -0.45, y: 0.88, z: 0.35 });
+  // Bois débité à l'abri : le sciage se passe dehors, sur la chaîne.
+  for (const [x, n] of [[-0.75, 7], [0.75, 5]] as const) for (let i = 0; i < n; i++) m.box(1.2, 0.1, 0.8, i % 2 ? C.plank : C.plankDark, { x, y: 0.18 + i * 0.12, z: -0.45 });
   if (stage >= 1) {
     // Aile latérale.
     m.box(1.5, 1.35, 1.7, C.wood, { x: w / 2 + 0.85, y: 0, z: -0.2, vary: 0.05 });
@@ -103,32 +101,6 @@ export function sawBlade(): BufferGeometry {
     m.box(0.09, 0.07, 0.035, C.white, { x: Math.cos(a) * 0.37, y: Math.sin(a) * 0.37 - 0.035, rz: a });
   }
   m.cyl(0.08, 0.08, 0.07, C.metalDark, { n: 8, rx: Math.PI / 2, z: -0.035 });
-  return m.build();
-}
-
-export function logPile(level: number): BufferGeometry {
-  const m = new Model();
-  const widths = [0, 2, 3, 4, 5, 6];
-  const base = widths[Math.min(level, 5)]!;
-  const r = 0.17;
-  for (let row = 0; row < base; row++) for (let i = 0; i < base - row; i++) {
-    m.log(r, 2.1 - ((i + row) % 3) * 0.12, (i + row) % 2 ? C.bark : C.barkDark, C.woodCut, {
-      z: (i - (base - row - 1) / 2) * r * 2.02, y: r + row * r * 1.74, x: ((i * 7 + row * 3) % 5) * 0.02, vary: 0.08,
-    });
-  }
-  if (level === 0) m.box(2, 0.08, 1.1, C.dirtDark, { y: -0.03 });
-  for (const s of [-1, 1]) if (level > 1) for (const x of [-0.7, 0.7]) m.box(0.09, 0.5 + base * 0.1, 0.09, C.woodDark, { x, z: s * (base * r + 0.09) });
-  return m.build();
-}
-
-export function plankPile(level: number): BufferGeometry {
-  const m = new Model();
-  m.box(1.9, 0.08, 1.2, C.woodDark, {});
-  const rows = [0, 1, 2, 4, 6, 9][Math.min(level, 5)]!;
-  for (let y = 0; y < rows; y++) for (let i = 0; i < 4; i++) {
-    if (y % 2) m.box(0.42, 0.1, 1.1, i % 2 ? C.plank : C.plankDark, { x: (i - 1.5) * 0.46, y: 0.08 + y * 0.115 });
-    else m.box(1.8, 0.1, 0.25, i % 2 ? C.plankDark : C.plank, { z: (i - 1.5) * 0.28, y: 0.08 + y * 0.115 });
-  }
   return m.build();
 }
 

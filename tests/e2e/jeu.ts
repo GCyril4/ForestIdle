@@ -51,7 +51,7 @@ export async function rich(page: Page): Promise<void> {
   await page.evaluate(() => {
     const { game, world } = window.clairbois, s = game.state;
     Object.assign(s.producers, { apprenti: 12, bucheron: 7, scierie: 6, camion: 2 });
-    Object.assign(s, { axe: 2, nursery: 3, zones: ['clairiere', 'sapiniere'], wood: 5000, planks: 1800, coins: 50_000, upgrades: ['pierre', 'gants', 'bottes', 'lame'], goal: 9, tutorial: 99 });
+    Object.assign(s, { axe: 2, nursery: 3, zones: ['clairiere', 'sapiniere'], wood: 500, planks: 300, coins: 50_000, upgrades: ['pierre', 'gants', 'bottes', 'lame'], goal: 9, tutorial: 99 });
     game.invalidate();
     world.resync(false);
   });

@@ -1,7 +1,7 @@
-import { ACHIEVEMENT_BONUS, BONUS, CHOP, GOALS, ZONES, type BonusId, type ZoneId } from '../config/balance';
+import { ACHIEVEMENT_BONUS, BONUS, CHOP, GOALS, ZONES, type BonusId, type StorageId, type ZoneId } from '../config/balance';
 import { Sound } from '../audio/sound';
 import { statValue } from '../core/economy';
-import { formatNumber, formatPercent, formatRate } from '../core/format';
+import { formatNumber, formatPercent, formatRate, formatTidy } from '../core/format';
 import type { Game } from '../core/game';
 import { exportSave, importSave } from '../core/save';
 import { createState } from '../core/state';
@@ -20,6 +20,12 @@ const BONUS_TEXT: Record<BonusId, { name: string; label: string }> = {
   ecureuil: { name: 'Écureuil doré', label: 'Attraper l\'écureuil doré' },
   champignon: { name: 'Champignon doré', label: 'Cueillir le champignon doré' },
   montgolfiere: { name: 'Montgolfière', label: 'Saluer la montgolfière' },
+};
+
+interface Gauge { root: HTMLButtonElement; amount: HTMLElement; flow: HTMLElement; bar: HTMLElement; mini: HTMLElement; miniBar: HTMLElement }
+const STOCK_TEXT: Record<StorageId, { name: string; full: string; advice: string }> = {
+  bois: { name: 'Bois', full: 'Parc à bois plein', advice: 'Sciez, ou agrandissez-le dans Équipe.' },
+  planches: { name: 'Planches', full: 'Dépôt de planches plein', advice: 'Vendez, ou agrandissez-le dans Équipe.' },
 };
 
 /** Bouton Retour d'Android et touche Échap, là où le navigateur le propose. */
@@ -41,7 +47,7 @@ export class App {
   private watcher: Watcher | null = null;
 
   private coins = h('b', { class: 'coins-value' }); private income = h('span', { class: 'income' });
-  private wood = h('b'); private woodRate = h('small'); private planks = h('b'); private planksRate = h('small');
+  private gauges: Record<StorageId, Gauge>; private warned = new Set<StorageId>();
   private muteButton = h('button', { class: 'round', type: 'button', id: 'mute' });
   private installButton = h('button', { class: 'round install', type: 'button', id: 'install', 'aria-label': 'Installer le jeu', title: 'Installer le jeu' }, icon('install'));
   private goal = { root: h('button', { class: 'goal', type: 'button', id: 'goal' }), name: h('span', { class: 'goal-name' }), value: h('span', { class: 'goal-value' }), bar: h('i') };
@@ -64,14 +70,21 @@ export class App {
     this.thumbs = new Thumbs(this.world.stage.renderer);
     this.shop = new Shop(game, this.thumbs, { denied: () => this.sound.play('error'), prestige: () => this.confirmPrestige(), focusZone: (id) => { this.goTo(id); if (!this.wide.matches) this.openTab(null); } });
 
-    const action = (id: string, ic: IconName, label: string, run: () => void) => {
+    const gauge = (id: StorageId, ic: IconName): Gauge => {
+      const amount = h('b'), flow = h('small'), bar = h('i'), mini = h('span', { class: 'mini' }), miniBar = h('i');
+      const root = h('button', { class: 'stock', type: 'button', id: `stock-${id}`, click: () => this.showStorage(id) },
+        icon(ic), h('span', { class: 'stock-text' }, h('span', { class: 'stock-top' }, h('span', {}, STOCK_TEXT[id].name), flow), amount, h('span', { class: 'bar' }, bar)));
+      return { root, amount, flow, bar, mini, miniBar };
+    };
+    this.gauges = { bois: gauge('bois', 'log'), planches: gauge('planches', 'plank') };
+    const action = (id: string, ic: IconName, label: string, from: Gauge, run: () => void) => {
       const value = h('span', { class: 'action-value' });
-      const root = h('button', { class: 'action', type: 'button', id }, icon(ic), h('span', { class: 'action-text' }, h('b', {}, label), value));
+      const root = h('button', { class: 'action', type: 'button', id }, icon(ic), h('span', { class: 'action-text' }, h('b', {}, label), value, from.mini), h('span', { class: 'bar mini-bar' }, from.miniBar));
       this.repeat(root, run);
       return { root, value };
     };
-    this.sawButton = action('saw', 'saw', 'Scier', () => { if (!this.game.saw()) this.deny(this.sawButton.root); });
-    this.sellButton = action('sell', 'sell', 'Vendre', () => { if (!this.game.sell()) this.deny(this.sellButton.root); });
+    this.sawButton = action('saw', 'saw', 'Scier', this.gauges.bois, () => { if (!this.game.saw()) { this.deny(this.sawButton.root); if (this.game.isFull('planches')) replay(this.gauges.planches.root, 'nope'); } });
+    this.sellButton = action('sell', 'sell', 'Vendre', this.gauges.planches, () => { if (!this.game.sell()) this.deny(this.sellButton.root); });
 
     const boost = (key: string, name: string) => { const time = h('b'); return { root: h('div', { class: `boost ${key}`, hidden: true }, h('span', {}, name), time), time }; };
     this.boostEls = { frenzy: boost('frenzy', `Coupe ×${BONUS.frenzyMultiplier}`), boost: boost('boost', `Équipe ×${BONUS.boostMultiplier}`) };
@@ -83,9 +96,7 @@ export class App {
     this.installButton.addEventListener('click', () => this.install());
 
     const hud = h('header', { class: 'hud' },
-      h('div', { class: 'purse' },
-        h('div', { class: 'coins', id: 'coins' }, icon('coin'), this.coins, this.income),
-        h('div', { class: 'stocks' }, h('span', { id: 'wood' }, icon('log'), this.wood, this.woodRate), h('span', { id: 'planks' }, icon('plank'), this.planks, this.planksRate))),
+      h('div', { class: 'coins', id: 'coins' }, icon('coin'), this.coins, this.income),
       h('div', { class: 'hud-buttons' }, this.installButton, this.muteButton, h('button', { class: 'round', type: 'button', id: 'settings', 'aria-label': 'Réglages', title: 'Réglages', click: () => this.settings() }, icon('gear'))));
 
     const nav = h('nav', { class: 'tabs', 'aria-label': 'Boutique' });
@@ -108,7 +119,7 @@ export class App {
       element: (sel) => this.pointAt(sel),
       openTab: () => this.tab, permanentPanel: () => this.wide.matches,
     });
-    const play = h('div', { class: 'play' }, this.floaterLayer, this.bonusButton, hud, h('div', { class: 'under-hud' }, this.goal.root, this.boosts), this.zoneBar, h('div', { class: 'actions' }, this.sawButton.root, this.sellButton.root));
+    const play = h('div', { class: 'play' }, this.floaterLayer, this.bonusButton, hud, h('div', { class: 'under-hud' }, this.goal.root, this.boosts), this.zoneBar, h('div', { class: 'actions' }, h('div', { class: 'station' }, this.gauges.bois.root, this.sawButton.root), h('div', { class: 'station' }, this.gauges.planches.root, this.sellButton.root)));
     this.ui.append(play, this.sheet, nav, this.toasts, this.tutorial.root, this.flash);
     for (let i = 0; i < 26; i++) { const f = h('span'); this.floaters.push(f); this.floaterLayer.append(f); }
 
@@ -143,6 +154,12 @@ export class App {
     }
     this.sheet.inert = id === null;
     this.measure();
+  }
+
+  /** Ouvre la boutique sur la ligne qui agrandit ce stock. */
+  private showStorage(id: StorageId): void {
+    this.openTab('equipe');
+    this.shop.reveal(id);
   }
 
   /** Sur téléphone, « Retour » ferme le panneau au lieu de quitter le jeu. */
@@ -276,7 +293,7 @@ export class App {
 
   private listen(): void {
     const g = this.game, snd = this.sound;
-    g.on('chop', (e) => { snd.play(e.crit ? 'crit' : 'chop'); if (e.crit) this.buzz(12); if (e.felled) snd.play('fall'); });
+    g.on('chop', (e) => { snd.play(e.crit ? 'crit' : 'chop'); if (e.crit) this.buzz(12); if (e.felled) snd.play('fall'); if (e.full) { replay(this.gauges.bois.root, 'nope'); this.warnFull('bois'); } });
     g.on('tend', () => snd.play('tend'));
     g.on('saw', () => { snd.play('saw'); replay(this.sawButton.root, 'pop'); });
     g.on('sell', () => { snd.play('sell'); replay(this.sellButton.root, 'pop'); replay(this.coins.parentElement!, 'pop'); });
@@ -296,11 +313,19 @@ export class App {
     g.on('prestige', () => snd.play('prestige'));
   }
 
+  /** Explique un stock plein la première fois, tant que le joueur n'en a agrandi aucun. */
+  private warnFull(id: StorageId): void {
+    const s = this.game.state;
+    if (this.warned.has(id) || this.tutorial.active || s.storage.bois + s.storage.planches + s.stats.prestiges > 0) return;
+    this.warned.add(id);
+    this.toast(id === 'bois' ? 'log' : 'plank', STOCK_TEXT[id].full, STOCK_TEXT[id].advice);
+  }
+
   private buzz(ms: number): void { if (this.game.state.settings.haptics) navigator.vibrate?.(ms); }
 
   private float(x: number, y: number, kind: string, value: number): void {
     const el = this.floaters[this.floaterIndex++ % this.floaters.length]!;
-    setText(el, `+${formatNumber(Math.max(1, value))}`);
+    setText(el, kind === 'plein' ? 'Stock plein' : `+${formatNumber(Math.max(1, value))}`);
     el.className = '';
     void el.offsetWidth;
     // En éventail : des coups rapprochés au même endroit restent lisibles.
@@ -473,11 +498,11 @@ export class App {
     const g = this.game, s = g.state, r = g.rates;
     setText(this.coins, formatNumber(s.coins));
     setText(this.income, g.income > 0.05 ? `+${formatRate(g.income)}/s` : '');
-    setText(this.wood, formatNumber(s.wood)); setText(this.woodRate, r.wood > 0 ? `+${formatRate(r.wood)}/s` : '');
-    setText(this.planks, formatNumber(s.planks)); setText(this.planksRate, r.saw > 0 ? `+${formatRate(Math.min(r.saw, s.wood > 1 ? r.saw : r.wood) * r.plankYield)}/s` : '');
+    this.updateGauge('bois', s.wood, r.woodCap, g.flow.cut - g.flow.sawn);
+    this.updateGauge('planches', s.planks, r.plankCap, g.flow.sawn * r.plankYield - g.flow.sold);
     const saw = g.sawBatch(), sell = g.sellBatch();
-    setText(this.sawButton.value, saw >= 1 ? count(saw * r.plankYield, 'planche') : 'Coupez du bois');
-    setText(this.sellButton.value, sell >= 1 ? `+${count(sell * r.plankPrice, 'pièce')}` : 'Pas de planches');
+    setText(this.sawButton.value, saw >= 1 ? count(saw * r.plankYield, 'planche') : s.wood >= 1 ? 'Dépôt plein' : g.draining('bois') ? 'Tout est scié' : 'Coupez du bois');
+    setText(this.sellButton.value, sell >= 1 ? `+${count(sell * r.plankPrice, 'pièce')}` : g.draining('planches') ? 'Tout est vendu' : 'Pas de planches');
     setClass(this.sawButton.root, 'ready', saw >= 1); setClass(this.sellButton.root, 'ready', sell >= 1);
 
     const goal = g.currentGoal();
@@ -504,5 +529,16 @@ export class App {
     this.tutorial.update(every);
     setClass(this.ui, 'teaching', this.tutorial.active);
     this.measure();
+  }
+
+  private updateGauge(id: StorageId, amount: number, room: number, flow: number): void {
+    const el = this.gauges[id], full = this.game.isFull(id), k = Math.min(1, amount / room), text = `${full ? formatTidy(Math.max(amount, room)) : formatNumber(amount)} / ${formatTidy(room)}`;
+    setText(el.amount, text); setText(el.mini, text);
+    setText(el.flow, full ? 'Plein' : Math.abs(flow) < Math.max(0.05, room * 0.0005) ? '' : `${flow > 0 ? '+' : '−'}${formatRate(Math.abs(flow))}/s`);
+    setClass(el.flow, 'down', !full && flow < 0);
+    for (const bar of [el.bar, el.miniBar]) setVar(bar, '--k', String(Math.round(k * 100) / 100));
+    for (const root of [el.root, id === 'bois' ? this.sawButton.root : this.sellButton.root]) { setClass(root, 'full', full); setClass(root, 'high', !full && k > 0.8); }
+    el.root.setAttribute('aria-label', `${STOCK_TEXT[id].name} : ${text}${full ? ', plein' : ''}. Agrandir`);
+    if (full && id === 'planches' && this.game.state.producers.camion === 0) this.warnFull(id);
   }
 }

@@ -29,8 +29,8 @@ export class Tutorial {
       { text: () => 'Touchez cet arbre pour le couper.', target: hooks.tree, done: () => s().stats.treesFelled >= 1 },
       { text: () => 'Sciez votre bois pour en faire des planches.', target: () => (s().wood >= 1 ? hooks.element('#saw') : hooks.tree()), done: () => s().stats.planksAllTime > 0 },
       { text: () => 'Vendez vos planches.', target: () => hooks.element('#sell'), done: () => s().stats.coinsAllTime > 0 },
-      { text: () => (s().coins >= axe ? 'Achetez votre première vraie hache.' : `Coupez, sciez, vendez : il faut ${axe} pièces pour une meilleure hache.`), target: shop('outils', '.featured .buy', axe), done: () => s().axe >= 1 },
-      { text: () => (s().coins >= hire ? 'Embauchez un apprenti : il coupera du bois sans vous.' : `À ${hire} pièces, vous pourrez embaucher un apprenti.`), target: shop('equipe', '[data-id="apprenti"] .buy', hire), done: () => s().producers.apprenti >= 1 },
+      { text: () => (s().coins >= axe ? 'Achetez votre première vraie hache.' : game.isFull('bois') ? 'Votre parc à bois est plein\u00a0: sciez pour faire de la place.' : `Coupez, sciez, vendez\u00a0: il faut ${axe} pièces pour une meilleure hache.`), target: () => (s().coins < axe && game.isFull('bois') ? hooks.element('#saw') : shop('outils', '.featured .buy', axe)()), done: () => s().axe >= 1 },
+      { text: () => (s().coins >= hire ? 'Embauchez un apprenti\u00a0: il coupera du bois sans vous.' : `À ${hire} pièces, vous pourrez embaucher un apprenti.`), target: shop('equipe', '[data-id="apprenti"] .buy', hire), done: () => s().producers.apprenti >= 1 },
     ];
   }
 
